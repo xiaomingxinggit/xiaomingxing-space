@@ -13,6 +13,8 @@ test/screenshots/
 .env
 .env.*
 !.env.example
+*.sqlite
+*.sqlite-*
 *.local
 *.log
 logs/

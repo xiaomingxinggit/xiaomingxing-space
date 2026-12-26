@@ -10,9 +10,10 @@
 
 ## 开发边界
 
-- 本项目是个人工作台，当前以 Web 开发为主，默认只构建浏览器可用的静态站点。无需引入桌面运行时、本地特权接口或跨平台应用打包流程。
+- 本项目是单机 Web 个人工作台。浏览器界面和本地文件接口同源，只监听回环地址。无需桌面运行时或跨平台应用打包流程。
 - 默认使用中文沟通和编写文档。源码用严格模式 TypeScript，遵循 `.editorconfig`，使用 npm 并同步更新 `package-lock.json`。
-- `src/` 使用 React 和 Tailwind CSS，浏览器端代码使用标准 Web API。Vite 从 `package.json` 注入版本号，当前无需后端服务。
+- `src/` 使用 React 和 Tailwind CSS，浏览器端代码使用标准 Web API。`server/` 使用 Node.js，在 Vite 开发和预览服务中挂载本地接口。`shared/` 存放接口类型。
+- Markdown 文件是个人数据的唯一来源。使用 Node.js 22.13+ 内置 SQLite 维护可重建的查询索引。库、索引和备份位于代码仓库外，服务端从本机环境读取路径。禁止自动发现或回退到其他库。测试用独立临时库和独立索引，不向个人库写入测试数据。
 - 不将密钥、本地环境配置、依赖目录、构建或测试产物纳入 Git。项目技能与应用源码分开维护，不随应用分发。
 
 ## 验证
@@ -21,4 +22,4 @@
 
 - 首次安装或锁文件变更后使用 `npm ci`。首次运行端到端测试前，用 `npx playwright install chromium --only-shell` 安装测试浏览器。
 - 应用代码变更后运行 `npm run check`，覆盖类型检查、Vitest 单元测试和 Playwright 浏览器测试。单元测试放在 `test/`，端到端测试放在 `test/e2e/*.spec.ts`。
-- 涉及交互或样式时，用 `npm run dev` 在浏览器中检查桌面和移动视口。修改构建配置或依赖后运行 `npm run build`，用 `npm run preview` 检查 `dist/` 中的静态站点。
+- 涉及交互或样式时，用 `npm run dev` 在浏览器中检查桌面和移动视口。修改构建配置或依赖后运行 `npm run build`，用 `npm run preview` 检查 `dist/` 静态资源和同源文件接口。

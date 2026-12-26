@@ -1,0 +1,192 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 170" fill="none"
+  stroke="#233b77" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+  <defs>
+    <path id="twinkle" d="M0-10C.9-2.7 2.1-1.1 8 0 2.1 1.1.9 2.7 0 10-.9 2.7-2.1 1.1-8 0-2.1-1.1-.9-2.7 0-10Z"/>
+    <pattern id="dots" patternUnits="userSpaceOnUse" width="3.6" height="3.6" patternTransform="rotate(25)">
+      <circle cx="1" cy="1" r=".66" stroke="none" fill="#657dc6"/>
+    </pattern>
+    <pattern id="hatch" patternUnits="userSpaceOnUse" width="3" height="5" patternTransform="rotate(31)">
+      <path d="M1 0V5" stroke="#657dc6" stroke-width=".8"/>
+    </pattern>
+    <linearGradient id="ground" x1="0" x2="0" y1="121" y2="167" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#d4dfff"/>
+      <stop offset="1" stop-color="#e1e8ff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="glass" x2=".25" y2="1">
+      <stop stop-color="#324d9b"/>
+      <stop offset=".66" stop-color="#182f6a"/>
+      <stop offset="1" stop-color="#243f89"/>
+    </linearGradient>
+  </defs>
+
+  <!-- 轨道和星尘 -->
+  <g stroke="#8396cb" stroke-dasharray="2.5 4.5" stroke-width="1.05">
+    <path d="M18 128C4 117 34 89 63 70M124 31C168 5 207 8 202 26 199 38 180 50 155 63"/>
+    <path d="M337 98C376 98 412 70 401 63 386 53 368 94 405 92 422 91 436 79 445 69"/>
+  </g>
+  <g stroke="none" fill="#3659e6">
+    <use href="#twinkle" transform="translate(38 42) scale(.72)"/>
+    <use href="#twinkle" transform="translate(237 24) scale(.55)"/>
+    <use href="#twinkle" transform="translate(390 34) scale(.94)"/>
+    <use href="#twinkle" transform="translate(132 115) scale(.65)"/>
+    <circle cx="57" cy="27" r="1.65"/>
+    <circle cx="74" cy="106" r="1.3"/>
+    <circle cx="183" cy="89" r="1.4"/>
+    <circle cx="218" cy="40" r="1.2"/>
+    <circle cx="355" cy="19" r="1.6"/>
+    <circle cx="415" cy="52" r="1.2"/>
+    <circle cx="424" cy="115" r="1.7"/>
+  </g>
+  <g stroke-width="1.15">
+    <use href="#twinkle" transform="translate(200 65) scale(1.15)" fill="#ff9a4a"/>
+    <use href="#twinkle" transform="translate(57 124) scale(.84)" fill="#ff9948"/>
+    <use href="#twinkle" transform="translate(357 53) scale(.74)" fill="#ff9948"/>
+    <use href="#twinkle" transform="translate(377 113) scale(.62)" fill="#fff" stroke-width="2"/>
+    <path d="M196 50 195 46M187 58 184 56M186 72 182 74" stroke="#ff883e" stroke-width="1.7"/>
+  </g>
+  <g fill="#fff" stroke-width="1.4">
+    <path d="m153 88 4-7 7 1 4 6-5 5-7-1Z"/>
+    <path d="m154 87 7 1 3-6 4 6-5 5-7-1Z" fill="#c4d3ff" stroke-width="1.1"/>
+    <path d="m339 23 2-5 5-1 3 5-4 3Z"/>
+    <path d="m400 109 8-4 5 5-2 7-8 1-5-5Z"/>
+    <path d="m398 113 9-1 6-2-2 7-8 1Z" fill="#c4d3ff" stroke-width="1.1"/>
+  </g>
+
+  <!-- 带环行星 -->
+  <g transform="translate(104 58) rotate(-24)">
+    <path d="M-61 0C-61-21 61-21 61 0H55C54-13-54-13-55 0Z" fill="#dbe5ff" stroke-width="1.4"/>
+    <circle r="34" fill="#3659e6"/>
+    <path d="M15-29C44 3 4 39-25 21 1 49 54-1 15-29Z" fill="#2342b6" stroke="none"/>
+    <path d="M-29-7Q-25-24-7-29M-1-29.8H2" stroke="#9db4ff" stroke-width="1.7"/>
+    <path d="M17-25C34-4 19 20-5 25 20 23 42 0 17-25Z" fill="url(#dots)" stroke="none"/>
+    <path d="M-61 0C-61 21 61 21 61 0L55-.1C55 13-55 13-55-.1" stroke-width="1.5" fill="#fff"/>
+  </g>
+  <use href="#twinkle" transform="translate(97 50) scale(1.87 1.48)" stroke="none" fill="#fff"/>
+  <circle cx="149" cy="19" r="7.3" fill="#ff883e" stroke-width="1.5"/>
+  <path d="M145 18Q145.6 15.4 148.2 15" stroke="#ffe8ca" stroke-width="1.6"/>
+
+  <!-- 月面 -->
+  <path d="M82 161Q121 144 159 141L175 135 194 137C244 123 291 118 341 127L359 126 371 131Q416 140 448 161Z"
+    stroke="none" fill="url(#ground)"/>
+  <g stroke-width="1.45">
+    <path d="M84 160Q120 144 159 141L175 135 194 137C244 123 291 118 341 127L359 126 371 131Q398 136 426 148M433 151 442 156"/>
+    <path d="m130 144 6-7 10-3 4 7M136 137l5 .8 5-3.8" fill="#f4f7ff"/>
+    <path d="m340 128 9-10 12 2 7 11" fill="#faffff"/>
+    <path d="m349 118 5 7 7-5 7 11-14-2Z" fill="#bdd0ff" stroke-width="1.1"/>
+    <path d="m384 135 7-7 9 2 5 11-11-3Z" fill="#f5f8ff"/>
+    <path d="m391 128 5 7 4-5 5 11-10-3Z" fill="#becffe" stroke-width="1"/>
+  </g>
+  <g stroke="none" fill="#bacbfb">
+    <path d="M206 147C237 152 322 148 345 137L324 129 256 126Z"/>
+    <path d="M139 151C150 143 173 141 191 145 167 145 158 146 139 151ZM359 146C372 139 394 146 398 152 382 147 369 146 359 146Z"/>
+    <path d="M142 151C152 144 174 142 189 145L175 145C157 145 156 148 142 151ZM237 158C252 154 277 154 284 158Z" fill="url(#dots)"/>
+  </g>
+  <g stroke-width="1.15" stroke="#526ca9">
+    <path d="M138 151C145 143 177 139 191 145M146 153C157 155 180 153 188 149M133 149Q139 144 149 143"/>
+    <path d="M358 146C367 139 396 144 399 152M364 150Q373 156 390 155M369 143Q390 142 399 148"/>
+    <path d="M238 158Q255 153 277 156M284 158l3 .6M297 153l7-.7M112 157l6-2M121 154l2-.4M325 150l6 .6M408 155l7 2"/>
+    <path d="m202 154 5-4 6 2 2 3ZM324 159l6-5 5 2 3 4Z" fill="#e2eaff"/>
+  </g>
+  <g stroke="none" fill="#637ab4">
+    <circle cx="235" cy="151" r="1.3"/>
+    <circle cx="228" cy="152" r=".85"/>
+    <circle cx="199" cy="145" r="1.05"/>
+    <circle cx="348" cy="136" r="1.3"/>
+    <circle cx="353" cy="137" r=".9"/>
+    <circle cx="349" cy="154" r="1.15"/>
+    <circle cx="294" cy="158" r=".8"/>
+    <circle cx="121" cy="160" r="1"/>
+  </g>
+  <path d="M226 137 233 120 253 112 297 110 321 119 335 132 313 141 270 143 247 141Z" fill="#f3f6ff"/>
+  <path d="m226 137 28-7 17 1 27-6 17 1 6-7 14 13-22 9-43 2-23-2Z" fill="#cedbff" stroke-width="1.3"/>
+  <path d="m270 142 8-9 21-7 17 1 6-6 11 11-20 8Z" fill="url(#dots)" stroke="none"/>
+  <path d="M266 142 271 131 298 125 306 135 313 141M322 130l6 2M247 141l4-6" stroke-width="1.2"/>
+
+  <!-- 背包和天线 -->
+  <path d="M328 80 341 42" stroke-width="2.3"/>
+  <circle cx="341" cy="42" r="3.5" fill="#ff883e"/>
+  <path d="M287 121Q296 132 323 126L316 119 300 115Z" fill="#839edd" stroke="none"/>
+  <g transform="rotate(18 313 98)">
+    <rect x="297" y="74" width="32" height="44" rx="6" fill="#a7bef9"/>
+    <rect x="293" y="74" width="27" height="44" rx="5" fill="#f4f6ff"/>
+    <path d="M311 81h3v25h-3Z" stroke="none" fill="#b5c7f6"/>
+    <path d="M320 85h9v8h-9Z" fill="#3659e6" stroke-width="1.2"/>
+    <path d="M323 101h3m-3 3h3m-3 3h3" stroke-width="1.4"/>
+  </g>
+
+  <!-- 远侧手臂 -->
+  <path d="M272 79Q265 76 253 83L239 72 232 82Q251 103 274 95Z" fill="#fff"/>
+  <path d="M237 84Q251 94 268 81L267 94 251 92Z" fill="#ccdafe" stroke="none"/>
+  <path d="M244 85Q246 82 249 81M253 84Q252 87 255 89" stroke-width="1.3"/>
+  <g transform="translate(0 -8)">
+    <path d="M238 84Q241 74 235 73 232 73 232 78L223 71Q219 68 217 72C211 72 211 78 214 81Q219 88 232 90Z" fill="#fff"/>
+    <path d="M215 80Q222 86 234 83L231 89Q220 87 215 80Z" fill="#cfddff" stroke="none"/>
+    <path d="M217 72 222 76M232 78Q229 78 227 80" stroke-width="1.25"/>
+    <path d="m228 90 10-10 5 4-9 11Z" fill="#3659e6" stroke-width="1.6"/>
+  </g>
+
+  <!-- 靴子和裤腿 -->
+  <path d="M274 99 253 91Q246 88 239 94L223 105 232 117 249 108 267 118Z" fill="#fff"/>
+  <path d="M230 109 249 101 267 108 261 114 250 107 233 115Z" fill="#c5d5ff" stroke="none"/>
+  <g transform="rotate(-29 222 107)">
+    <path d="M215 118Q210 107 210 99C210 93 216 91 222 94L226 100H233V117Z" fill="#f7faff"/>
+    <path d="M216 116Q211 105 214 95L218 95Q216 104 221 116Z" fill="#b2c8ff" stroke="none"/>
+    <rect x="208" y="94" width="6" height="25" rx="2.5" fill="#38539b"/>
+    <path d="M209 100h3m-3 5h3m-3 5h3" stroke="#c5d8ff" stroke-width="1.3"/>
+    <path d="M229 100h5v17h-5Z" fill="#4970e8" stroke-width="1.4"/>
+  </g>
+  <path d="M273 75Q260 86 254 104L263 123Q278 133 292 125L305 91Z" fill="#fff"/>
+  <path d="M296 91 284 112Q271 112 260 103L264 123Q278 131 291 124L304 93Z" fill="#c8d8ff" stroke="none"/>
+  <path d="M263 104Q275 112 290 115L288 122Q270 119 260 111Z" fill="#627bd1" stroke-width="1.2"/>
+  <g transform="rotate(27 271 93)">
+    <rect x="263" y="86" width="16" height="15" rx="3" fill="#dce8ff" stroke-width="1.5"/>
+    <path d="M267 90h8" stroke="#3659e6" stroke-width="2"/>
+    <circle cx="267.5" cy="96" r="1.7" stroke="none" fill="#ff883e"/>
+    <path d="M272 96h3" stroke-width="1.4"/>
+  </g>
+  <path d="M284 118C274 117 269 99 256 100Q249 100 245 106L235 122 250 130 262 119C270 134 288 134 294 121" fill="#fff"/>
+  <path d="M284 118 290 119" stroke-width="1.5"/>
+  <path d="M250 125 260 113Q276 126 291 122C287 133 268 131 262 117L249 129Z" fill="#c7d7ff" stroke="none"/>
+  <path d="M261 119 263 114M249 107Q254 108 257 111M266 110l3 3M250 103Q255 101 258 103" stroke-width="1.3"/>
+  <g transform="rotate(15 238 126)">
+    <path d="M226 138Q220 117 228 115 235 112 240 120L244 117 253 128 247 137Z" fill="#fff"/>
+    <path d="M228 132 251 126 253 129 246 136 228 137Z" fill="#baccff" stroke="none"/>
+    <path d="M238 119 244 114 255 125 251 130Z" fill="#416afa"/>
+    <path d="M223 137C221 129 221 118 225 116Q232 112 234 122L235 136Q231 140 223 137Z" fill="#384e8c"/>
+    <path d="M225 121l4-1m-4 6 5-1m-4 6 5-1m-4 5 4-1" stroke="#b0c9ff" stroke-width="1.5"/>
+  </g>
+
+  <!-- 撑在月岩上的手臂 -->
+  <path d="M292 89C278 98 291 114 301 122L313 113Q306 105 307 98 307 90 298 88" fill="#fff"/>
+  <path d="M288 96Q291 109 307 115L301 121Q288 110 288 96Z" stroke="none" fill="#c7d7ff"/>
+  <path d="M294 110q3-4 7-5m-4 8q3-4 6-4" stroke-width="1.25"/>
+  <path d="M302 117C296 122 299 127 303 127L307 125Q316 130 323 125 327 121 312 114Z" fill="#fff"/>
+  <path d="M300 124Q310 120 323 124 318 129 307 125L303 127Z" fill="#c8d8ff" stroke="none"/>
+  <path d="m316 123 3 3m-8-2 2 3" stroke-width="1.3"/>
+  <path d="M298 119Q303 113 311 110L314 115Q306 117 302 123Z" fill="#3659e6"/>
+  <circle cx="299" cy="98" r="5.2" fill="#ff883e" stroke-width="1.4"/>
+  <use href="#twinkle" transform="translate(299 98) scale(.39 .36)" fill="white" stroke="none"/>
+
+  <!-- 头盔 -->
+  <g transform="rotate(22 289 51)">
+    <rect x="267" y="79" width="44" height="10" rx="5" fill="#8ca6e8"/>
+    <rect x="265" y="78" width="46" height="7.2" rx="3.6" fill="#f3f7ff"/>
+    <path d="M249 51C249 28 265 14 288 14 312 14 328 28 328 50Q328 77 305 81H272Q249 77 249 51Z" fill="#fff" stroke-width="2.25"/>
+    <path d="M310 22Q323 30 314 53 311 68 290 73L267 78Q273 82 304 80 322 78 326 60 332 37 310 22Z" stroke="none" fill="#cbdafe"/>
+    <path d="M320 37Q325 70 293 79H306Q333 72 320 37Z" fill="url(#dots)" stroke="none"/>
+    <path d="M273 19Q282 16 295 19" stroke="#a9bff6" stroke-width="1.5"/>
+    <path d="M248 49C248 32 258 23 278 23 296 23 308 31 308 49S297 74 278 74C260 74 248 67 248 49Z" fill="#c1d3ff" stroke-width="2"/>
+    <path d="M251 49Q251 26 278 26C294 26 305 33 305 48Q305 70 278 70 251 70 251 49Z" fill="url(#glass)" stroke-width="1.65"/>
+    <path d="M254 56Q264 62 279 57 293 51 303 52C301 73 260 74 254 56Z" fill="#3659e6" stroke="none"/>
+    <path d="M258 60Q273 68 292 62M296 60 298 58" stroke="#8cb3ff" stroke-width="1.5"/>
+    <path d="M257 44Q259 35 270 33" stroke="#fff" stroke-width="3.5"/>
+    <path d="M257 50V49M276 32H278" stroke="#fff" stroke-width="2.4"/>
+    <use href="#twinkle" transform="translate(288 40) scale(.62)" fill="#fff" stroke="none"/>
+    <circle cx="295" cy="45" r="1.3" fill="#fff" stroke="none"/>
+    <circle cx="275" cy="51" r="1.15" fill="#c7ddff" stroke="none"/>
+    <path d="M310 38V34M311 64V60M315 70l-3 3" stroke-width="1.5"/>
+    <rect x="309" y="39" width="20" height="22" rx="8" fill="#9ebaf4"/>
+    <rect x="313" y="39" width="17" height="22" rx="8" fill="#fff"/>
+    <path d="M318 49h7m-7 4h7" stroke-width="1.55"/>
+  </g>
+</svg>

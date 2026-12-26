@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f8f9fc">
+  <link rel="icon" href="../../src/assets/space.svg">
+  <title>工作台 · Xiaomingxing Space</title>
+  <link rel="stylesheet" href="./design.css">
+</head>
+<body>
+  <div id="shell">
+    <div class="scrim" data-act="sidebar"></div>
+    <aside id="side" aria-label="主导航">
+      <button class="brand" data-act="home" aria-label="返回工作台">
+        <img id="destination" width="34" height="34" src="../../src/assets/space.svg" alt="">
+        <span>Xiaomingxing <i>Space</i></span>
+      </button>
+      <button class="searchbtn" data-act="search"><i data-icon="search"></i>搜索<kbd>Ctrl K</kbd></button>
+      <nav id="nav"></nav>
+      <div class="pins">
+        <h3>置顶</h3>
+        <div id="pinned"></div>
+      </div>
+      <div class="sidefoot">
+        <button class="vault-link" data-act="vault">
+          <span class="vault-icon"><i data-icon="vault"></i></span>
+          <span>本地资产库<small id="vaultcount"></small></span>
+          <i data-icon="chevrons"></i>
+        </button>
+      </div>
+    </aside>
+    <div id="right">
+      <header id="bar">
+        <button class="iconbtn" data-act="sidebar" title="切换侧栏" aria-label="切换侧栏"><i data-icon="panel"></i></button>
+        <span class="barsep"></span>
+        <span class="crumb">我的空间</span><i class="crumb" data-icon="right"></i>
+        <b id="breadcrumb">工作台</b>
+        <div class="fill"></div>
+        <button class="iconbtn sm-search" data-act="search" title="搜索" aria-label="搜索"><i data-icon="search"></i></button>
+        <button class="iconbtn" title="重播开屏" data-act="intro" aria-label="重播开屏"><i data-icon="play"></i></button>
+        <button class="iconbtn" title="切换深浅色" data-act="theme" aria-label="切换深浅色" id="theme"><i data-icon="moon"></i></button>
+        <span class="barsep"></span>
+        <div class="create">
+          <button class="primary" aria-haspopup="true" data-act="new" id="new"><i data-icon="plus"></i>新建<i data-icon="down"></i></button>
+          <div id="newmenu" hidden></div>
+        </div>
+      </header>
+      <main id="body"></main>
+    </div>
+  </div>
+  <dialog id="sheet" aria-label="文件详情"></dialog>
+  <dialog id="popup" aria-label="操作面板"></dialog>
+  <div id="toast" role="status" hidden></div>
+  <div id="splash" hidden aria-label="开屏动画" role="button" tabindex="0">
+    <div class="intro-content">
+      <svg id="planet" xmlns="http://www.w3.org/2000/svg" viewBox="0 -8 116 116" fill="none" aria-hidden="true">
+        <g transform="rotate(-26 58 50)">
+          <ellipse cx="58" cy="50" rx="58" ry="15" stroke="#2342b6" stroke-width="2"/>
+          <circle cx="58" cy="50" r="39" fill="#3257e7"/>
+          <path d="M19 61Q58 69 97 61" stroke="#f8f8f5" stroke-width="2.5"/>
+        </g>
+        <path id="sparkle" d="M53 21Q55 41 74 42Q55 44 53 63Q51 44 32 42Q51 41 53 21Z" fill="#fff"/>
+        <circle id="satellite" cx="94" cy="18" r="6" fill="#ff752e"/>
+      </svg>
+      <div id="wordmark"><strong></strong> <i>Space</i></div>
+    </div>
+    <span class="skip">跳过 <i data-icon="right"></i></span>
+  </div>
+  <script defer src="./prototype.js"></script>
+</body>
+</html>
