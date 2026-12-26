@@ -3,6 +3,7 @@ import {
 } from 'node:fs/promises'
 import { writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
+import { Readable } from 'node:stream'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { VaultStorage } from '../server/storage'
@@ -31,8 +32,10 @@ it('只读扫描可见的 UTF-8 Markdown，保留 BOM、换行和相对路径', 
   await writeFile(join(vault, '附件.pdf'), '附件')
   await writeFile(join(vault, '乱码.md'), Buffer.from([0xff, 0xfe, 0, 1]))
   const before = await readdir(temp, { recursive: true })
-  const { files, warnings, readOnly } = await storage.scan()
+  const { files, directories, warnings, readOnly, attachments } = await storage.scan()
+  expect(attachments).toMatchObject([{ path: '附件.pdf', size: 6 }])
   expect(files).toMatchObject([{ path: '笔记/一.MD', raw: original, readOnly: false }])
+  expect(directories).toEqual(['笔记'])
   expect(readOnly).toBe(false)
   expect(warnings.join()).toContain('乱码.md')
   expect(warnings.join()).not.toContain(temp)
@@ -64,7 +67,7 @@ it('目录联接、符号链接和硬链接不可用来读写库外文件', asyn
   await writeFile(join(outside, 'a.md'), '外部')
   await symlink(outside, join(vault, '跳转'), 'junction')
   await link(join(outside, 'a.md'), join(vault, '别名.md'))
-  expect((await storage.scan()).files).toEqual([])
+  expect(await storage.scan()).toMatchObject({ files: [], directories: [] })
   for (const path of ['跳转/a.md', '跳转/子目录/a.md', '别名.md']) {
     await expect(storage.create(path, '内容', false)).rejects.toMatchObject({ status: 403 })
     await expect(storage.update(path, 'old', () => '')).rejects.toMatchObject({ status: 403 })
@@ -181,4 +184,36 @@ it('第一次读后出现的外部编辑、移走和删除都不被旧操作覆�
   await expect(storage.update('原件.md', version, () => '')).rejects.toMatchObject({ status: 409 })
   expect(await readdir(vault)).toEqual(['另一个名字.md'])
   expect((await storage.scan()).readOnly).toBe(false)
+})
+
+it('附件写入中断只清理本次临时文件，保留同名原件，库只读时禁止上传', async () => {
+  await mkdir(join(vault, '_Attachments'))
+  const path = join(vault, '_Attachments', '原件.txt')
+  await writeFile(path, '不要替换')
+  const source = Readable.from((async function* () {
+    yield Buffer.from('只写了一半')
+    throw new Error('中断上传')
+  })())
+  await expect(storage.upload('原件.txt', source)).rejects.toThrow()
+  expect(await readdir(join(vault, '_Attachments'))).toEqual(['原件.txt'])
+  expect(await readFile(path, 'utf8')).toBe('不要替换')
+  expect((await storage.scan()).readOnly).toBe(false)
+  await chmod(vault, 0o555)
+  try {
+    await expect(storage.upload('测试.txt', Readable.from('测试'))).rejects.toMatchObject({ status: 403 })
+  } finally {
+    await chmod(vault, 0o755)
+  }
+})
+
+it('上传期间项目主页被外部编辑，发布前拒绝并移除本次上传的临时文件', async () => {
+  const project = await storage.createProject('03_Projects/摄影/项目主页.md', '原始')
+  async function* data() {
+    yield Buffer.from('a')
+    await writeFile(join(vault, project.path), '外部变更')
+    yield Buffer.from('b')
+  }
+  await expect(storage.upload('样张.jpg', Readable.from(data()), project)).rejects.toMatchObject({ status: 409 })
+  expect(await readdir(join(vault, '03_Projects/摄影/附件'))).toEqual([])
+  expect(await readFile(join(vault, project.path), 'utf8')).toBe('外部变更')
 })

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Mutation, Note, Snapshot } from '../shared/vault'
 
+export type Upload = (files: File[], project?: Note) => Promise<boolean>
+
 export function useUnsaved(dirty: boolean) {
   useEffect(() => {
     if (!dirty) return
@@ -102,5 +104,43 @@ export function useVault() {
     }
   }
 
-  return { vault, busy, pending, offline: !!scanError, error, notice, refresh, write, notify: setNotice, clearError: () => setError('') }
+  const upload: Upload = async (files, project) => {
+    if (!files.length || writing.current || !vault || vault.readOnly || scanError || project?.readOnly) return false
+    writing.current = true
+    scanning.current = false
+    sequence.current++
+    setBusy(true)
+    setPending(false)
+    setError('')
+    let count = 0
+    let saved = ''
+    try {
+      for (const file of files) {
+        const query = new URLSearchParams({ upload: file.name })
+        if (project) {
+          query.set('project', project.path)
+          query.set('version', project.version)
+        }
+        const response = await fetch('/api/vault?' + query, {
+          method: 'POST', headers: { 'X-Space': vault.token, 'Content-Type': 'application/octet-stream' }, body: file,
+        })
+        const result = await response.json()
+        if (!response.ok) throw new Error(result.error || '写入失败，请检查文件名及目录权限。')
+        count++
+        saved = result.path
+      }
+      setNotice(count === 1 ? '附件已存入 ' + saved : '已添加 ' + count + ' 个附件')
+      return true
+    } catch (e) {
+      const reason = e instanceof TypeError ? '连接中断，请刷新后核对文件。' : (e as Error).message
+      setError((count ? '已添加 ' + count + ' 个附件。' : '') + '未能添加「' + files[count]?.name + '」。' + reason)
+      return false
+    } finally {
+      writing.current = false
+      setBusy(false)
+      await refresh()
+    }
+  }
+
+  return { vault, busy, pending, offline: !!scanError, error, notice, refresh, write, upload, notify: setNotice, clearError: () => setError('') }
 }

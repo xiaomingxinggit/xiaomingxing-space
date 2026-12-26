@@ -10,7 +10,7 @@ export function outside(parent: string, path: string) {
   return isAbsolute(path) && (isAbsolute(rel) || rel === '..' || rel.startsWith('..' + sep))
 }
 
-function databasePath(root: string, dir: string) {
+export function indexPath(root: string, dir: string, extension: '.sqlite' | '.updates.json') {
   if (!outside(root, dir) || !outside(process.cwd(), dir)) throw new Error('索引需要独立目录')
   // 先排除会把目录映射回库内的链接，再创建缺失的层级。
   let parent = dir
@@ -21,8 +21,9 @@ function databasePath(root: string, dir: string) {
   if (relative(parent, realpathSync(parent))) throw new Error('索引目录不能是链接')
   mkdirSync(dir, { recursive: true, mode: 0o700 })
   const key = createHash('sha256').update(resolve(root)).digest('hex').slice(0, 20)
-  const filename = join(dir, key + '.sqlite')
-  for (const suffix of ['', '-journal', '-wal', '-shm']) {
+  const filename = join(dir, key + extension)
+  const suffixes = extension === '.sqlite' ? ['', '-journal', '-wal', '-shm'] : ['']
+  for (const suffix of suffixes) {
     const stat = lstatSync(filename + suffix, { throwIfNoEntry: false })
     if (stat && (!stat.isFile() || stat.nlink !== 1)) throw new Error('索引文件不能是链接')
   }
@@ -45,7 +46,7 @@ export class Catalog {
 
   private use<T>(query: (db: VaultIndex) => T): T | undefined {
     try {
-      const filename = databasePath(this.root, this.dir)
+      const filename = indexPath(this.root, this.dir, '.sqlite')
       if (!lstatSync(filename, { throwIfNoEntry: false })?.size) this.ready = false
       const db = new VaultIndex(filename)
       try {

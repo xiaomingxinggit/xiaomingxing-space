@@ -1,0 +1,18 @@
+.apps-page .vault-top { display: flex; }
+.apps-page .vault-top > div:first-child { display: block; }
+.apps-page .vault-meta b { color: var(--ink); font-weight: 600; margin: 0 5px; }
+.apps-empty { display: grid; place-items: center; align-content: center; gap: 9px; min-height: clamp(300px, 45dvh, 480px); }
+.apps-empty svg { color: var(--blue); margin-bottom: 12px; }
+.apps-empty p, .tool-grid small, .tool-notice { color: var(--sub); font-size: 13px; }
+.tool-grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); }
+.tool-grid .card { padding: 20px; gap: 14px; text-align: left; }
+.tool-grid .card:hover { border-color: var(--blue); }
+.tool-grid .card b, .tool-grid small { display: block; overflow-wrap: anywhere; }
+.tool-grid .card > .ico { margin-left: auto; }
+.tool-grid small { margin-top: 4px; }
+.tool-bar, .tool-bar label { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; font-size: 13px; color: var(--sub); }
+.tool-bar { justify-content: space-between; margin-bottom: 16px; }
+.tool-bar button { font-size: 13px; }
+.tool-bar select { max-width: min(230px, 62vw); background: var(--paper); padding: 7px; border-radius: 8px; border: 1px solid var(--line); }
+.tool-notice { margin-bottom: 12px; }
+.tool-panel.card { padding: 20px; }

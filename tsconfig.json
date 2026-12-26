@@ -5,6 +5,7 @@
     "types": ["vite/client"],
     "module": "ESNext",
     "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
     "moduleDetection": "force",
     "verbatimModuleSyntax": true,
     "strict": true,

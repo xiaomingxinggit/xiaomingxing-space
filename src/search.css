@@ -1,0 +1,6 @@
+.results .file-row[aria-selected="true"] {
+  background: var(--selected);
+}
+.results .file-row[aria-selected="true"] .title {
+  color: var(--blue);
+}

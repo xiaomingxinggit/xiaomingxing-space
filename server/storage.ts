@@ -2,8 +2,13 @@ import { isUtf8 } from 'node:buffer'
 import { createHash, randomUUID } from 'node:crypto'
 import type { Stats } from 'node:fs'
 import * as fs from 'node:fs/promises'
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
-import type { SourceFile } from '../shared/vault'
+import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import type { Readable } from 'node:stream'
+import type { Attachment, SourceFile } from '../shared/vault'
+import { projectHome } from '../shared/projects.ts'
+
+export type AssetInfo = Omit<Attachment, 'id'>
+type HomeVersion = Pick<SourceFile, 'path' | 'version'>
 
 export class StorageError extends Error {
   constructor(readonly status: 400 | 403 | 409 | 503, message: string) {
@@ -111,6 +116,8 @@ export class VaultStorage {
 
   private async inspect() {
     const files: SourceFile[] = []
+    const attachments: AssetInfo[] = []
+    const directories: string[] = []
     const warnings: string[] = []
     const backup = await this.backupWarning()
     if (backup) warnings.push(backup)
@@ -118,7 +125,9 @@ export class VaultStorage {
     if (!rootWritable) warnings.push('资料库当前只读，请检查文件夹权限。')
     let hasTemp = false
     const visit = async (folder: string, readOnly: boolean) => {
-      for (const item of await fs.readdir(join(this.root, folder), { withFileTypes: true })) {
+      const entries = await fs.readdir(join(this.root, folder), { withFileTypes: true })
+      if (folder) directories.push(folder)
+      for (const item of entries) {
         const path = folder ? folder + '/' + item.name : item.name
         if (/^\.xiaomingxing-.*\.tmp$/.test(item.name)) hasTemp = true
         if (!safeName(item.name)) continue
@@ -129,6 +138,9 @@ export class VaultStorage {
             await visit(path, readOnly || !canWrite)
           } else if (item.isFile() && /\.md$/i.test(path)) {
             files.push(await this.read(path, readOnly))
+          } else if (item.isFile()) {
+            const { size, mtimeMs } = await this.assetStat(path)
+            attachments.push({ path, size, mtime: mtimeMs })
           }
         } catch {
           warnings.push('已跳过无法安全读取的文件或目录：' + path)
@@ -139,7 +151,7 @@ export class VaultStorage {
     this.unfinished = hasTemp
     if (hasTemp && !backup) warnings.push(interrupted)
     if (hasTemp) for (const file of files) file.readOnly = true
-    return { files, warnings, readOnly: !rootWritable || !!backup || hasTemp }
+    return { files, directories, attachments, warnings, readOnly: !rootWritable || !!backup || hasTemp }
   }
 
   private async checkPath(path: string, create = false) {
@@ -147,13 +159,18 @@ export class VaultStorage {
     if (!names.every(safeName) || !/\.md$/i.test(path)) {
       throw new StorageError(400, '请使用库内可见的 Markdown 相对路径。')
     }
+    await this.writableFolder(names.slice(0, -1), create)
+  }
+
+  private async writableFolder(names: string[], create: boolean) {
+    if (!names.every(safeName)) throw denied()
     if (this.unfinished === undefined) await this.inspect()
     if (this.unfinished) throw new StorageError(403, interrupted)
     const warning = await this.backupWarning()
     if (warning) throw new StorageError(403, warning)
     let dir = this.root
     if (!await checkDirectory(dir, await fs.lstat(dir))) throw denied()
-    for (const name of names.slice(0, -1)) {
+    for (const name of names) {
       dir = join(dir, name)
       let stat = await info(dir)
       if (!stat && create) {
@@ -163,11 +180,125 @@ export class VaultStorage {
       if (!stat) throw conflict()
       if (!await checkDirectory(dir, stat)) throw denied()
     }
+    return dir
   }
 
-  create(path: string, raw: string, unique: boolean): Promise<SourceFile> {
+  private async checkHome(project: HomeVersion) {
+    await this.checkPath(project.path)
+    const home = await this.read(project.path)
+    if (home.path !== project.path || home.version !== project.version) throw conflict()
+    if (home.readOnly) throw denied()
+  }
+
+  private async assetStat(path: string) {
+    if (!path.split('/').every(safeName) || /\.md$/i.test(path)) throw denied()
+    const file = join(this.root, path)
+    const stat = await info(file)
+    if (!stat) throw conflict()
+    if (!stat.isFile() || stat.nlink !== 1 || relative(file, await fs.realpath(file))) throw denied()
+    return stat
+  }
+
+  openAttachment(asset: AssetInfo) {
+    return this.run(async () => {
+      const stat = await this.assetStat(asset.path)
+      const handle = await fs.open(join(this.root, asset.path), 'r')
+      try {
+        const current = await handle.stat()
+        if (!current.isFile() || current.nlink !== 1 || current.dev !== stat.dev || current.ino !== stat.ino) throw denied()
+        if (current.mtimeMs !== asset.mtime || current.size !== asset.size) throw conflict()
+        return handle
+      } catch (error) {
+        await handle.close()
+        throw error
+      }
+    })
+  }
+
+  upload(name: string, source: Readable, project?: HomeVersion) {
+    return this.run(async () => {
+      if (!safeName(name) || /\.md$/i.test(name)) throw new StorageError(400, '请选择有效的非 Markdown 附件。')
+      if (project) await this.checkHome(project)
+      const parts = project ? [...project.path.split('/').slice(0, -1), '附件'] : ['_Attachments']
+      const dir = await this.writableFolder(parts, true)
+      const temp = join(dir, '.xiaomingxing-' + randomUUID() + '.tmp')
+      const handle = await fs.open(temp, 'wx')
+      const ownFile = async () => {
+        const stat = await info(temp)
+        if (!stat?.isFile() || relative(temp, await fs.realpath(temp))) return false
+        const original = await handle.stat()
+        return original.dev === stat.dev && original.ino === stat.ino
+      }
+      try {
+        await handle.writeFile(source)
+        await handle.sync()
+        // 流式上传可能耗时较长，发布前重新核对主页和暂存文件。
+        if (project) await this.checkHome(project)
+        await this.writableFolder(parts, false)
+        if (!await ownFile() || (await handle.stat()).nlink !== 1) throw conflict()
+        const extension = extname(name)
+        const base = name.slice(0, name.length - extension.length)
+        let candidate = name
+        let suffix = 2
+        for (;;) {
+          try {
+            await fs.link(temp, join(dir, candidate))
+            return [...parts, candidate].join('/')
+          } catch (error) {
+            if (codeOf(error) !== 'EEXIST') throw error
+            candidate = base + ' (' + suffix++ + ')' + extension
+          }
+        }
+      } finally {
+        try {
+          if (await ownFile()) await fs.unlink(temp)
+        } finally {
+          await handle.close()
+        }
+      }
+    })
+  }
+
+  createProject(path: string, raw: string): Promise<SourceFile> {
     return this.run(async () => {
       validateText(raw)
+      const names = path.split('/')
+      if (names.length < 3 || !names.every(safeName) || names.pop() !== projectHome) {
+        throw new StorageError(400, '项目名称无效。')
+      }
+      const name = names.pop()!
+      const base = names.join('/')
+      await this.checkPath(base + '/' + projectHome, true)
+      const dir = join(this.root, base)
+      // 隐藏暂存目录准备好后整体发布，Obsidian 不会看到半成品。
+      const staging = join(dir, '.xiaomingxing-' + randomUUID() + '.tmp')
+      await fs.mkdir(staging)
+      let published = false
+      try {
+        await fs.mkdir(join(staging, '资料'))
+        await fs.mkdir(join(staging, '附件'))
+        await fs.writeFile(join(staging, projectHome), raw, { flag: 'wx', flush: true })
+        let candidate = name
+        let suffix = 2
+        while (await info(join(dir, candidate)) || await info(join(dir, candidate + '.md'))) {
+          candidate = name + ' (' + suffix++ + ')'
+        }
+        await fs.rename(staging, join(dir, candidate))
+        published = true
+        return await this.read(base + '/' + candidate + '/' + projectHome)
+      } finally {
+        if (!published) {
+          await fs.unlink(join(staging, projectHome)).catch(() => {})
+          for (const part of ['资料', '附件', '']) await fs.rmdir(join(staging, part)).catch(() => {})
+        }
+      }
+    })
+  }
+
+  create(path: string, raw: string, unique: boolean, project?: HomeVersion): Promise<SourceFile> {
+    return this.run(async () => {
+      validateText(raw)
+      if (project) await this.checkHome(project)
       await this.checkPath(path, true)
       let target = path
       let suffix = 2
@@ -180,13 +311,19 @@ export class VaultStorage {
     })
   }
 
-  update(path: string, version: string, transform: (raw: string) => string): Promise<SourceFile> {
+  update(path: string, version: string, transform: (raw: string, home?: SourceFile) => string, homePath?: string): Promise<SourceFile> {
     return this.run(async () => {
       await this.checkPath(path)
       const previous = await this.read(path)
       if (previous.path !== path || version !== previous.version) throw conflict()
       if (previous.readOnly) throw denied()
-      const raw = transform(previous.raw)
+      // 在同一写入队列内重读所属主页，避免旧页面在项目结束后继续改写子文档任务。
+      let home: SourceFile | undefined
+      if (homePath && homePath !== path) {
+        await this.checkPath(homePath)
+        if (await info(join(this.root, homePath))) home = await this.read(homePath)
+      }
+      const raw = transform(previous.raw, home)
       validateText(raw)
       if (raw === previous.raw) return previous
       await this.checkPath(path)

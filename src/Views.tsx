@@ -1,8 +1,12 @@
-import { useState, type CSSProperties, type ReactNode } from 'react'
+import { useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import type { Note, Snapshot } from '../shared/vault'
+import type { Project } from '../shared/projects'
+import { ModuleStats } from './ModuleStats'
 import { Icon } from './Icon'
 import orbit from './assets/orbit.svg'
-import { appearance, obsidianUrl, pages, types, when, type Actions, type Item, type Page } from './workspace'
+import { appearance, columns, fileColor, obsidianUrl, stateOf, states, when, type Actions, type Item, type Page } from './workspace'
+import { dayCount, recentDays, recentYear } from './activity'
+import { Heatmap } from './Heatmap'
 
 export function OpenVault({ name }: { name: string }) {
   return <a className="open-vault" href={obsidianUrl(name)} title={'打开 ' + name}>
@@ -23,10 +27,12 @@ export function IconButton({ name, title, onClick, disabled = false, extra = '' 
     aria-label={title} onClick={onClick} disabled={disabled}><Icon name={name} /></button>
 }
 
-export function FileRow({ file, open, detail = false }: { file: Note; open: Actions['open']; detail?: boolean }) {
-  const { icon, color } = appearance[file.kind]
+export function FileRow({ file, open, detail = false, ...props }: React.ComponentProps<'button'> & {
+  file: Note; open: Actions['open']; detail?: boolean
+}) {
+  const { icon } = appearance[file.kind]
   return (
-    <button className={'file-row ' + color} onClick={() => open(file)} title={file.path}>
+    <button {...props} className={'file-row ' + fileColor(file)} onClick={() => open(file)} title={file.path}>
       <span className="tile"><Icon name={icon} /></span>
       <span className="ellipsis">
         <span className="title ellipsis">{file.title}</span>
@@ -37,85 +43,157 @@ export function FileRow({ file, open, detail = false }: { file: Note; open: Acti
   )
 }
 
-export function TaskRow({ file, task, actions, compact = false }: Item & { actions: Actions; compact?: boolean }) {
+export function TaskRow({ file, task, actions }: Item & { actions: Actions }) {
   const disabled = actions.disabled || file.readOnly
+  const name = task.label || file.title
   const toggle = () => actions.toggle({ file, task })
   const source = file.kind === 'daily' ? '日记' : file.kind === 'notes' && file.path.startsWith('00_Inbox/') ? '收件箱' : file.title
   return (
     <div className={task.done ? 'task done' : 'task'}>
-      <button role="checkbox" aria-checked={task.done} aria-label={task.label} disabled={disabled}
+      <button role="checkbox" aria-checked={task.done} aria-label={name} disabled={disabled}
         className={task.done ? 'check selected' : 'check'} onClick={toggle}>
         {task.done && <Icon name="check" />}
       </button>
       <button className="task-title" title={'查看来源 · ' + file.path}
-        disabled={compact && disabled} onClick={compact ? toggle : () => actions.open(file)}>
-        <span className="ellipsis">{task.label}</span>
+        onClick={() => actions.open(file)}>
+        <span className="ellipsis">{name}</span>
       </button>
-      {!compact && <button title={file.path} className={'tag ' + appearance[file.kind].color}
-        onClick={() => actions.open(file)}>{source}</button>}
+      <button title={file.path} className={'tag ' + fileColor(file)}
+        onClick={() => actions.open(file)}>{source}</button>
     </div>
   )
 }
 
-function Project({ file, open }: { file: Note; open: Actions['open'] }) {
-  const total = file.tasks.length
-  const done = file.tasks.filter(t => t.done).length
-  const color = ['blue', 'mint', 'gold', 'violet'][file.title.charCodeAt(0) % 4]
+function HomeProject({ project, actions }: { project: Project; actions: Actions }) {
+  const { home: file, done } = project
+  const total = project.tasks.length
+  const color = fileColor(file)
   return (
-    <button className={'project ' + color} onClick={() => open(file)} title={file.path}>
+    <button className={'project ' + color} onClick={() => actions.go('projects', undefined, file.path)} title={file.path}>
       <span className="tile"><Icon name="rocket" /></span>
       <span className="prow">
-        <span className="ptitle"><span className="ellipsis">{file.title}</span>
-          <small>{done} / {total}</small></span>
-        <span className="track"><span style={{ width: (total ? done / total * 100 : 0) + '%' }} /></span>
+        <span className="ptitle"><span className="ellipsis">{project.label}</span>
+          <small>{project.mode === 'ongoing' ? '持续运营' : done + ' / ' + total}</small></span>
+        {project.mode === 'ongoing'
+          ? <span className="home-running">累计完成 {done} 项 · 未完成 {total - done} 项</span>
+          : <span className="track"><span style={{ width: (total ? done / total * 100 : 0) + '%' }} /></span>}
       </span>
     </button>
   )
 }
 
-function CardHead({ icon, title, count, children }: {
-  icon: string; title: string; count?: [number, number]; children: ReactNode
-}) {
-  const [done, total] = count ?? [0, 0]
+function CardHead({ icon, title, children }: { icon: string; title?: string; children: ReactNode }) {
   return <div className="card-head">
-    <Icon name={icon} /><h2>{title}</h2>
-    {total > 0 && <div className="counter">
-      <span style={{ '--progress': done / total * 360 + 'deg' } as CSSProperties} />{done} / {total}
-    </div>}
+    <Icon name={icon} />{title && <h2>{title}</h2>}
     <div className="fill" />{children}
   </div>
 }
 
-function Welcome({ text, icon, label, start, disabled }: {
-  text: string; icon: string; label: string; start: () => void; disabled?: boolean
-}) {
-  return <div className="welcome">
-    <span className="empty-icon"><Icon name={icon} /></span>
-    <div><p>{text}</p><button onClick={start} disabled={disabled}>{label}<Icon name="arrow" /></button></div>
-  </div>
+function TodayStats({ items }: { items: Item[] }) {
+  const counts = { todo: 0, doing: 0, done: 0 }
+  for (const { task } of items) counts[stateOf(task)]++
+  const total = items.length
+  const percent = (n: number) => total ? n * 100 / total : 0
+  const label = states.map(key => columns[key] + ' ' + counts[key] + ' 项').join('，')
+  return <section className="card day-tasks" aria-label="今日任务统计">
+    <CardHead icon="tasks" title="今日任务"><span className="task-total">共 {total} 项</span></CardHead>
+    <div className="task-stats" role="img" aria-label={'今天共 ' + total + ' 项，' + label}>
+      <div className={'task-ring' + (total ? '' : ' idle')} style={{
+        '--completed': percent(counts.done) + '%',
+        '--started': percent(counts.done + counts.doing) + '%',
+      } as CSSProperties}>
+        <strong>{total ? Math.round(percent(counts.done)) + '%' : '—'}</strong>
+        <span>完成率</span>
+      </div>
+      <dl>{states.map(key => <div key={key}>
+        <dt><span style={{ background: 'var(--' + key + ')' }} />{columns[key]}</dt>
+        <dd>{counts[key]}</dd>
+      </div>)}</dl>
+    </div>
+  </section>
 }
 
 interface ViewProps {
   vault: Snapshot
   actions: Actions
   tasks: Item[]
-  recent: Note[]
+  projects: Project[]
 }
 
-export function Home({ vault, actions, recent, tasks, draft, setDraft, save, busy }: ViewProps & {
-  draft: string; setDraft: (value: string) => void; save: () => void; busy: boolean
-}) {
+function Overview({ vault, actions, tasks, projects }: ViewProps) {
+  const totals = { inbox: 0, projects: projects.filter(p => !p.closed).length, daily: 0 }
+  for (const file of vault.files) {
+    if (file.path.startsWith(vault.folders.inbox + '/')) totals.inbox++
+    if (file.kind === 'daily') totals.daily++
+  }
+  const metrics = [
+    ['inbox', '收件箱', totals.inbox, 'blue'],
+    ['tasks', '未完成任务', tasks.filter(t => !t.task.done).length, 'violet'],
+    ['projects', '项目', totals.projects, 'mint'],
+    ['daily', '日记', totals.daily, 'gold'],
+    ['vault', '全部文件', vault.files.length, 'blue'],
+  ] as const
+  return <section className="overview card" aria-label="工作台总览">
+    {metrics.map(([page, label, total, color]) => (
+      <button key={page} className={color} aria-label={label + ' ' + total}
+        onClick={() => actions.go(page, page === 'tasks' ? '未完成' : undefined)}>
+        <span className="tile"><Icon name={page} /></span>
+        <span className="stat"><span>{label}</span><strong>{total}</strong></span>
+      </button>
+    ))}
+  </section>
+}
+
+function Activity({ vault, actions }: Pick<ViewProps, 'vault' | 'actions'>) {
+  const [date, setDate] = useState('')
+  const [year, setYear] = useState(true)
+  const days = useMemo(() => (year ? recentYear : recentDays)(vault.files, vault.today, vault.activity),
+    [year, vault.files, vault.today, vault.activity])
+  const focus = days.find(d => d.date === date)
+  const counts = useMemo(() => days.map(day => ({ date: day.date, count: dayCount(day) })), [days])
+  const max = Math.max(1, ...counts.map(d => d.count))
+  const title = year ? '更新热力图' : '近 7 天更新'
+  return <section className="card activity" aria-label={title}>
+    <CardHead icon="chart" title={focus ? focus.date + ' 更新' : year ? undefined : title}>
+      {focus ? <button className="more" onClick={() => setDate('')}>{year ? '返回热力图' : '返回趋势图'}</button>
+        : <div className="switch">
+          <button className={year ? 'selected' : ''} aria-pressed={year} onClick={() => setYear(true)}>近一年</button>
+          <button className={!year ? 'selected' : ''} aria-pressed={!year} onClick={() => setYear(false)}>近 7 天</button>
+        </div>}
+    </CardHead>
+    {focus ? <div className="day-files">
+      {focus.files.map(file => <FileRow key={file.path} file={file} open={actions.open} detail />)}
+      {focus.missing && <p className="empty">{focus.missing} 篇文件已移走或删除</p>}
+      {!dayCount(focus) && <div className="empty">这天暂无文件更新</div>}
+    </div> : year ? <Heatmap days={counts} choose={setDate} />
+      : <div className="week-chart">
+      {!counts.some(d => d.count) && <span className="quiet-week">暂无文件更新</span>}
+      {counts.map(({ date, count }) => (
+        <button key={date} className={date === vault.today ? 'current-day' : ''} disabled={!count}
+          aria-label={date + ' 更新 ' + count + ' 篇'} onClick={() => setDate(date)}>
+          <span className="plot">
+            {!!count && <span className="column-bar" style={{ height: count / max * 100 + '%' }}>
+              <span>{count}</span>
+            </span>}
+          </span>
+          {date === vault.today ? '今天' : date.slice(5).replace('-', '/')}
+        </button>
+      ))}
+    </div>}
+  </section>
+}
+
+export function Home({ vault, actions, tasks, projects }: ViewProps) {
   const now = new Date()
   const hour = now.getHours()
   const greet = hour < 5 ? '夜深了' : hour < 12 ? '早上好' : hour < 18 ? '下午好' : '晚上好'
   const date = (now.getMonth() + 1) + ' 月 ' + now.getDate() + ' 日　星期' + '日一二三四五六'[now.getDay()]
   const list = tasks.filter(({ task }) => task.date === vault.today)
   const done = list.filter(({ task }) => task.done).length
-  const projects = vault.files.filter(f => f.kind === 'projects' && (!f.status || f.status === 'active'))
+  const active = projects.filter(p => !p.home.status || p.home.status === 'active')
   const more = (page: Page) => (
     <button className="more" onClick={() => actions.go(page)}>全部<Icon name="right" /></button>
   )
-  const addTask = () => actions.create('tasks')
   return <>
     <div className="hero">
       <div className="hero-copy">
@@ -128,89 +206,62 @@ export function Home({ vault, actions, recent, tasks, draft, setDraft, save, bus
       </div>
       <img className="hero-art" src={orbit} alt="" />
     </div>
+    <Overview {...{ vault, actions, tasks, projects }} />
+    <Activity {...{ vault, actions }} />
     <div className="dash">
-      <div className="stack">
-        <section className="card">
-          <CardHead icon="tasks" title="今日任务" count={[done, list.length]}>
-            <IconButton name="plus" title="添加今日任务" onClick={addTask} disabled={actions.disabled} />
-          </CardHead>
-          <div className="card-body">
-            {list.map(item => <TaskRow key={item.file.path + ':' + item.task.line} {...item} actions={actions} />)}
-            {!list.length && <Welcome text="今天想完成什么？" icon="tasks" start={addTask} label="添加任务" disabled={actions.disabled} />}
-          </div>
-        </section>
-        <section className="card">
-          <CardHead icon="recent" title="最近打开">{more('vault')}</CardHead>
-          <div className="card-body">
-            {recent.slice(0, 3).map(f => <FileRow key={f.path} file={f} open={actions.open} />)}
-            {!recent.length && <Welcome text="还没有打开过笔记" icon="book" start={() => actions.create('daily')}
-              label="写今日日记" disabled={actions.disabled} />}
-          </div>
-        </section>
-      </div>
-      <div className="stack">
-        <section className="card note">
-          <CardHead icon="edit" title="随手记">
-            <IconButton name="expand" title="展开编辑" onClick={() => actions.create('memo')} disabled={busy} />
-          </CardHead>
-          <div className="paper">
-            <textarea id="draft" aria-label="随手记" placeholder="记下此刻的想法…" maxLength={4000}
-              value={draft} readOnly={busy} onChange={e => setDraft(e.target.value)}
-              onKeyDown={e => {
-                if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                  e.preventDefault()
-                  save()
-                }
-              }} />
-          </div>
-          <div className="notefoot"><Icon name="inbox" />收件箱<div className="fill" />
-            <span className="checkhint">Ctrl + Enter</span>
-            <button className="primary" onClick={save} disabled={actions.disabled}>保存<Icon name="corner" /></button>
-          </div>
-        </section>
-        <section className="card">
-          <CardHead icon="projects" title="进行中的项目">{more('projects')}</CardHead>
-          <div className="pile">
-            {projects.slice(0, 3).map(f => <Project key={f.path} file={f} open={actions.open} />)}
-            {!projects.length && <Welcome text="还没有进行中的项目" icon="rocket" label="新建项目"
-              start={() => actions.create('projects')} disabled={actions.disabled} />}
-          </div>
-        </section>
-      </div>
+      <TodayStats items={list} />
+      <section className="card home-projects">
+        <CardHead icon="projects" title="进行中的项目">{more('projects')}</CardHead>
+        <div className="pile">
+          {active.slice(0, 3).map(p => <HomeProject key={p.home.path} project={p} actions={actions} />)}
+          {!active.length && <div className="welcome">
+            <span className="empty-icon"><Icon name="rocket" /></span>
+            <p>还没有进行中的项目</p>
+          </div>}
+        </div>
+      </section>
     </div>
   </>
 }
 
-export function Collection({ vault, page, actions, tasks, recent }: ViewProps & { page: Exclude<Page, 'home'> }) {
-  const [filter, setFilter] = useState('全部')
-  const kind = page === 'vault' ? 'notes' : page
-  const folder = (f: Note) => f.path.includes('/') ? f.path.split('/')[0] : '根目录'
-  const tabs = page === 'tasks' ? ['全部', '今天', '未完成', '已完成'] :
-    page === 'vault' ? ['全部', ...new Set(recent.map(folder).sort())] : []
-  const items = page === 'tasks' ? tasks.filter(({ task }) => filter === '全部' ||
-    (filter === '今天' ? task.date === vault.today : task.done === (filter === '已完成')))
-    .map(item => <TaskRow key={item.file.path + ':' + item.task.line} {...item} actions={actions} />) :
-    (page === 'vault' ? recent : vault.files).filter(f => page === 'vault'
-      ? !tabs.includes(filter) || filter === '全部' || filter === folder(f)
-      : f.kind === page).map(f => page === 'projects'
-      ? <Project key={f.path} file={f} open={actions.open} />
-      : <FileRow key={f.path} file={f} open={actions.open} detail />)
+type MemoProps = {
+  draft: string; setDraft: (value: string) => void; save: () => void; busy: boolean
+}
+
+export function Inbox({ vault, actions, draft, setDraft, save, busy }: Pick<ViewProps, 'vault' | 'actions'> & MemoProps) {
+  const files = vault.files.filter(f => f.path.startsWith(vault.folders.inbox + '/'))
+  const calendar = new Intl.DateTimeFormat('sv-SE')
+  const week = new Date(vault.today + 'T00:00:00')
+  week.setDate(week.getDate() - 6)
   return <>
-    <div className="page-top">
-      <h1>{pages[page]}</h1>
-      <button className="primary" onClick={() => actions.create(kind)} disabled={actions.disabled}>
-        <Icon name="plus" />{kind === 'daily' ? '今日日记' : '新建' + types[kind]}
-      </button>
-    </div>
-    {page === 'vault' && <div className="vault-info"><Icon name="vault" />
-      <span>{vault.name} · {vault.files.length} 篇 Markdown · {vault.index === 'sqlite' ? 'SQLite 已连接' : '文件模式'}
-        {vault.readOnly && ' · 只读'}</span>
-      <OpenVault name={vault.name} /></div>}
+    <div className="page-top"><h1>收件箱</h1></div>
+    <ModuleStats name="收件箱" metrics={[
+      ['待整理', files.length, 'inbox'],
+      ['今日更新', files.filter(f => calendar.format(f.mtime) === vault.today).length, 'edit', 'mint'],
+      ['一周未动', files.filter(f => f.mtime < week.getTime()).length, 'recent', 'gold'],
+    ]} />
+    <section className="card note">
+      <CardHead icon="edit" title="随手记">
+        <IconButton name="expand" title="展开编辑" onClick={() => actions.create('memo')} disabled={busy} />
+      </CardHead>
+      <div className="paper">
+        <textarea id="draft" aria-label="随手记" placeholder="记下想法或粘贴链接…" maxLength={4000}
+          value={draft} readOnly={busy} onChange={e => setDraft(e.target.value)}
+          onKeyDown={e => {
+            if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !e.nativeEvent.isComposing) {
+              e.preventDefault()
+              save()
+            }
+          }} />
+      </div>
+      <div className="notefoot"><Icon name="inbox" />收件箱<div className="fill" />
+        <span className="checkhint">Ctrl + Enter</span>
+        <button className="primary" onClick={save} disabled={actions.disabled || !draft.trim()}>保存<Icon name="corner" /></button>
+      </div>
+    </section>
     <section className="card list">
-      {!!tabs.length && <div className="tabs">{tabs.map(t => <button key={t}
-        className={(tabs.includes(filter) ? filter : '全部') === t ? 'selected' : ''}
-        onClick={() => setFilter(t)}>{t}</button>)}</div>}
-      {items.length ? items : <div className="empty">这里暂时没有内容</div>}
+      {files.map(file => <FileRow key={file.path} file={file} open={actions.open} detail />)}
+      {!files.length && <div className="empty">收件箱是空的</div>}
     </section>
   </>
 }

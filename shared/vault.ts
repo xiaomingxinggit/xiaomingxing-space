@@ -17,10 +17,22 @@ export interface SourceFile {
   readOnly: boolean
 }
 
+export type TaskState = 'todo' | 'doing' | 'done'
+export type ProjectStatus = 'active' | 'paused' | 'completed' | 'stopped'
+export type ProjectMode = 'goal' | 'ongoing'
+
+export interface Attachment {
+  id: string
+  path: string
+  mtime: number
+  size: number
+}
+
 export interface Task {
   line: number
   label: string
   done: boolean
+  doing?: boolean
   date?: string
 }
 
@@ -38,21 +50,33 @@ export interface CreateInput {
   title: string
   body?: string
   url?: string
+  state?: TaskState
+  mode?: ProjectMode
+  day?: string
 }
 
 export type Mutation =
   | { action: 'create'; input: CreateInput }
-  | { action: 'append'; path: string; version: string; title: string }
+  | { action: 'projectStatus'; path: string; version: string; status: ProjectStatus; reason?: string }
+  | { action: 'projectInfo'; path: string; version: string; mode?: ProjectMode; goal?: string }
+  | { action: 'projectProgress'; path: string; version: string; message: string }
+  | { action: 'milestone'; path: string; version: string; milestone: import('./project-markdown').Milestone; index?: number }
+  | { action: 'projectDocument'; path: string; version: string; title: string; body: string }
+  | { action: 'append'; path: string; version: string; title: string; state?: TaskState; day?: string }
+  | { action: 'move'; path: string; version: string; line: number; state: TaskState }
   | { action: 'toggle'; path: string; version: string; line: number; done: boolean }
   | { action: 'save'; path: string; version: string; raw: string }
 
 export interface Snapshot {
+  activity?: Record<string, string[]>
   name: string
   displayName: string
   index: 'sqlite' | 'files'
   folders: Folders
   today: string
+  directories: string[]
   files: Note[]
+  attachments: Attachment[]
   warnings: string[]
   token: string
   readOnly: boolean

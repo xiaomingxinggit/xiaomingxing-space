@@ -1,0 +1,51 @@
+.daily-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 18px; align-items: start; }
+.daily-layout header { display: flex; align-items: center; gap: 7px; min-height: 66px; }
+.daily-layout header h2 { font-size: 16px; }
+.calendar-today, .daily-entries header button { color: var(--blue); font-size: 13px; }
+.calendar-today { padding: 5px 10px; background: var(--bgblue); border-radius: 7px; }
+.calendar-card .iconbtn { width: 28px; height: 28px; }
+.calendar-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); text-align: center; font-variant-numeric: tabular-nums; }
+.calendar-days > span { color: var(--sub); font-size: 12px; padding-block: 9px; background: var(--nav); }
+.calendar-days > span:first-child { border-radius: 8px 0 0 8px; }
+.calendar-days > span:nth-child(7) { border-radius: 0 8px 8px 0; }
+.calendar-days button { position: relative; height: clamp(45px, 4.1vw, 58px); font-size: 14px; font-weight: 500; color: var(--ink); justify-content: center; }
+.calendar-days button[data-outside] { color: var(--muted); font-weight: 400; }
+.calendar-days button span { display: grid; place-items: center; width: 34px; max-width: 98%; aspect-ratio: 1; border-radius: 50%; }
+.calendar-days button[aria-current=date] span { color: var(--blue); border: 1px solid currentColor; background: var(--bgblue); font-weight: 650; }
+.calendar-days button:hover span { background: var(--hover); }
+.calendar-days button[aria-pressed=true] span { color: white; background: #365deb; border-color: transparent; }
+.calendar-card i { width: 5px; height: 5px; border-radius: 50%; background: var(--blue); display: inline-block; }
+.calendar-days button > i { position: absolute; inset: auto auto 1px 50%; transform: translateX(-50%); }
+.calendar-days button > i:has(i) { margin-left: -4px; }
+.calendar-days i i { position: absolute; left: 8px; top: 0; }
+.calendar-card footer, .calendar-card footer span { display: flex; align-items: center; }
+.calendar-card footer { margin-top: 14px; border-top: 1px solid var(--soft); gap: 16px; padding: 14px 0 16px; font-size: 12px; color: var(--sub); }
+.calendar-card footer i:last-of-type { margin-right: 6px; }
+.calendar-card footer i + i { margin-left: 3px; }
+.daily-entries header { border-bottom: 1px solid var(--soft); }
+.daily-entries h2 small { font-weight: 400; color: var(--sub); margin-left: 10px; font-size: 12px; }
+.entry-rows { margin: 0 -8px; padding: 3px 8px 12px; max-height: max(355px, 100dvh - 391px); overflow: auto; scrollbar-width: thin; }
+.daily-entries .file-row { min-height: 68px; }
+.diary-empty { min-height: 275px; display: flex; flex-direction: column; gap: 12px; color: var(--sub); align-items: center; justify-content: center; font-size: 13px; }
+.diary-empty > .ico { width: 28px; height: 28px; color: var(--muted); }
+.diary-empty button { color: var(--blue); font-size: 13px; }
+@media (max-width: 1060px) {
+  .daily-layout .card { padding-inline: 15px; }
+  .daily-layout { gap: 14px; }
+  .daily-layout header { gap: 5px; min-height: 57px; }
+  .daily-entries .file-row { gap: 9px; }
+  .daily-entries .file-row time { font-size: 11px; }
+}
+@media (max-width: 950px) {
+  .daily-layout { grid-template-columns: minmax(0, 1fr); }
+  .daily-layout .entry-rows { max-height: none; }
+  .diary-empty { min-height: 136px; }
+}
+@media (max-width: 480px) {
+  .daily-layout .card { padding-inline: 12px; }
+  .calendar-days button { height: 42px; font-size: 13px; }
+  .calendar-days button span { width: 30px; }
+  .calendar-card footer { margin-top: 9px; padding-block: 11px; }
+  .daily-layout header h2 { font-size: 15px; }
+  .daily-entries .file-row { min-height: 58px; }
+}

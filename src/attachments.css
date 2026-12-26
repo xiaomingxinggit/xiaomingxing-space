@@ -1,0 +1,152 @@
+.attachment-page, .project-attachments { position: relative; }
+[data-dropping]::after {
+  content: "松开以添加附件";
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--bgblue) 94%, transparent);
+  border: 2px dashed var(--blue);
+  border-radius: var(--r);
+  display: grid;
+  place-items: center;
+  color: var(--blue);
+  font-weight: 600;
+  pointer-events: none;
+  z-index: 2;
+}
+.asset-nav, .asset-categories, .asset-destination, .asset-props, .asset-preview a {
+  display: flex;
+  align-items: center;
+}
+.asset-nav { justify-content: space-between; margin-bottom: 16px; gap: 14px; }
+.asset-nav .switch { flex: none; flex-wrap: nowrap; }
+.asset-nav .switch button { padding: 6px 10px; }
+.asset-categories { min-width: 0; gap: 4px; overflow: auto; scrollbar-width: thin; }
+.asset-categories button {
+  font-size: 13px;
+  padding: 7px 13px;
+  color: var(--sub);
+  white-space: nowrap;
+  border-radius: 8px;
+}
+.asset-categories button:focus-visible { outline-offset: -2px; }
+.asset-categories button:hover { background: var(--hover); }
+.asset-categories button[aria-pressed=true] { background: var(--selected); color: var(--blue); font-weight: 600; }
+.asset-library.card { padding: 0; }
+.asset-tools { display: flex; align-items: center; gap: 12px; padding: 15px 19px; border-bottom: 1px solid var(--soft); }
+.asset-source { width: clamp(144px, 17vw, 185px); }
+.asset-source select { text-overflow: ellipsis; }
+.asset-match { display: flex; align-items: center; justify-content: space-between; margin: 14px 20px 0; font-size: 12px; color: var(--sub); }
+.asset-match button { color: var(--blue); font-size: inherit; }
+.asset-results { padding: 9px 13px 16px; }
+.asset-results:not(.asset-grid) .asset-row + .asset-row { border-top: 1px solid var(--soft); }
+.asset-results:not(.asset-grid) .asset-row { border-radius: 5px; }
+.asset-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(174px, 100%), 1fr));
+  align-content: start;
+  gap: 6px;
+}
+.asset-row { display: flex; width: 100%; gap: 12px; padding: 12px 10px; border-radius: 10px; justify-content: flex-start; }
+.asset-row:hover { background: var(--hover); }
+.asset-row:focus-visible { outline-offset: -2px; }
+.asset-row:hover .asset-name > span { color: var(--blue); }
+.asset-thumb {
+  --tint: var(--blue);
+  --soft-tint: var(--bgblue);
+  border-radius: 9px;
+  width: 38px;
+  height: 38px;
+  flex: none;
+  background: var(--soft-tint);
+  color: var(--tint);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  overflow: hidden;
+}
+.asset-image { --tint: var(--mint); --soft-tint: var(--bgmint); }
+.asset-video, .asset-audio { --tint: var(--violet); --soft-tint: var(--bgviolet); }
+.asset-archive { --tint: var(--gold); --soft-tint: var(--bggold); }
+.asset-other { --tint: var(--sub); --soft-tint: var(--nav); }
+.asset-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.asset-thumb small { font-size: 10px; letter-spacing: .04em; margin-top: 6px; font-weight: 600; }
+.asset-name { flex: 1; text-align: left; }
+.asset-name > span { display: block; font-size: 14px; font-weight: 550; color: var(--ink); }
+.asset-name small, .asset-props small, .asset-props time { display: block; font-size: 12px; color: var(--sub); }
+.asset-name small { margin-top: 3px; }
+.asset-props { margin-left: auto; gap: 14px; }
+.asset-props time { min-width: 76px; text-align: right; }
+.asset-grid .asset-row { flex-direction: column; align-items: stretch; min-width: 0; gap: 7px; padding: 10px; }
+.asset-grid .asset-thumb { width: 100%; aspect-ratio: 1.5; height: auto; }
+.asset-grid .asset-thumb .ico, .asset-stage .ico { width: 30px; height: 30px; stroke-width: 1.55; }
+.asset-grid .asset-name > span { font-size: 14px; }
+.asset-grid .asset-name small { margin: 2px 0 3px; font-size: 11px; color: var(--muted); }
+.asset-grid .asset-props { gap: 4px; margin: -4px 0 0; justify-content: space-between; }
+.asset-grid .asset-props small, .asset-grid .asset-props time { font-size: 11px; min-width: 0; }
+.asset-results .folder-empty { min-height: 205px; }
+.asset-results .folder-empty small { font-size: 12px; }
+.asset-destination { margin: 13px 5px; gap: 7px; font-size: 12px; color: var(--sub); }
+.asset-destination .ico { width: 15px; }
+.asset-row.compact { padding: 9px 7px; gap: 10px; }
+.compact .asset-thumb { width: 33px; height: 33px; }
+.compact .asset-name > span { font-size: 13px; }
+#popup:has(.asset-preview) { width: min(850px, 94vw); max-height: 93dvh; }
+.asset-preview a { gap: 7px; text-decoration: none; }
+.asset-stage {
+  background: var(--nav);
+  min-height: 200px;
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+  justify-content: center;
+  align-items: center;
+  color: var(--sub);
+  font-size: 13px;
+  padding: 16px;
+}
+.asset-stage .asset-thumb { width: 100px; height: 100px; border-radius: 20px; }
+.asset-stage > img, .asset-stage video { display: block; max-width: 100%; max-height: 53dvh; object-fit: contain; }
+.asset-stage audio { width: min(100%, 480px); }
+.asset-stage pre {
+  width: 100%;
+  overflow: auto;
+  max-height: 53dvh;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.75;
+  color: var(--body);
+}
+.asset-details { display: grid; gap: 5px; padding: 16px 22px; font-size: 13px; overflow-wrap: anywhere; }
+.asset-details span { font-size: 12px; color: var(--sub); }
+.asset-details a { justify-self: start; font-size: 13px; margin-top: 3px; }
+@media (max-width: 970px) {
+  .asset-categories button { padding-inline: 10px; }
+}
+@media (max-width: 740px) {
+  .attachment-page .vault-top { display: flex; }
+  .attachment-page .vault-top > div:first-child { display: block; }
+  .asset-tools { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); padding: 12px; gap: 8px; }
+  .asset-tools .explorer-search { grid-column: 1 / -1; }
+  .asset-tools .explorer-sort { width: 100%; min-width: 0; }
+  .asset-tools .explorer-sort select { padding: 0 22px 0 29px; font-size: 12px; opacity: 1; }
+  .asset-tools .explorer-sort .ico:last-child { display: block; right: 7px; }
+  .asset-grid .asset-name > span { font-size: 13px; }
+  .asset-nav { gap: 6px; margin-bottom: 12px; }
+  .asset-categories { gap: 2px; }
+  .asset-categories button { padding: 6px 9px; }
+  .asset-grid { grid-template-columns: repeat(auto-fill, minmax(min(120px, 100%), 1fr)); gap: 5px; }
+  .asset-results { padding-inline: 7px; }
+  .asset-grid .asset-row { padding: 6px; }
+  .asset-props { flex-direction: column; align-items: end; gap: 4px; }
+  .asset-props time { min-width: 0; }
+  .asset-grid .asset-props { flex-direction: row; }
+  .asset-nav .switch button { padding-inline: 7px; }
+  .asset-details { padding-inline: 14px; }
+  .asset-preview .sheetfoot { padding-inline: 12px; }
+}
+@media (max-width: 530px) {
+  .asset-nav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) 70px; }
+  .asset-nav .asset-categories { display: contents; }
+  .asset-nav .asset-categories button { padding-inline: 2px; }
+}

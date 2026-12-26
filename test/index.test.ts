@@ -18,6 +18,8 @@ const bookmark: SourceFile = {
   path: 'Bookmarks/中文.md', mtime: 1, version: 'v2', readOnly: true,
   raw: "---\nurl: https://example.org\n---\n# Café\nO'Brien 20%_折扣\n- [ ] 核对",
 }
+const inProgress: SourceFile = { ...project, raw: '- [ ] 选题 #看板/进行中 📅 2026-12-26' }
+const doingTask = { line: 1, label: '选题', done: false, doing: true, date: '2026-12-26' }
 let temp: string, filename: string
 
 beforeEach(() => {
@@ -44,6 +46,62 @@ function withDatabase(run: (db: DatabaseSync) => void) {
     db.close()
   }
 }
+
+function createV1Index() {
+  withDatabase(db => {
+    db.exec(`
+      PRAGMA application_id = 0x584d5853;
+      PRAGMA user_version = 1;
+      CREATE TABLE notes (
+        path TEXT PRIMARY KEY, version TEXT NOT NULL, mtime REAL NOT NULL, readOnly INTEGER NOT NULL,
+        raw TEXT NOT NULL, title TEXT NOT NULL, kind TEXT NOT NULL, url TEXT, status TEXT,
+        pinned INTEGER NOT NULL, folders TEXT NOT NULL
+      ) STRICT;
+      CREATE TABLE tasks (
+        path TEXT REFERENCES notes(path) ON DELETE CASCADE, line INTEGER NOT NULL,
+        label TEXT NOT NULL, done INTEGER NOT NULL, date TEXT, PRIMARY KEY (path, line)
+      ) STRICT;
+    `)
+    db.prepare("INSERT INTO notes VALUES (?, ?, ?, 0, ?, '记录', 'projects', NULL, NULL, 0, ?)")
+      .run(inProgress.path, inProgress.version, inProgress.mtime, inProgress.raw, JSON.stringify(folders))
+    db.prepare("INSERT INTO tasks VALUES (?, 1, '选题 #看板/进行中', 0, '2026-12-26')").run(inProgress.path)
+  })
+}
+
+it('单项写入的进行中状态在重开后保留，完成后不再返回进行中标记', () => {
+  withIndex(index => expect(index.upsert(inProgress, folders).tasks).toEqual([doingTask]))
+  withIndex(index => {
+    expect(index.sync([inProgress], folders)[0].tasks).toEqual([doingTask])
+    const done = { ...inProgress, version: 'v2', raw: '- [x] 选题' }
+    expect(index.upsert(done, folders).tasks[0]).not.toHaveProperty('doing')
+  })
+})
+
+it('升级旧索引后，即使原文版本未变也会重新解析进行中标签', () => {
+  createV1Index()
+  withIndex(index => expect(index.search('选题')).toEqual([inProgress.path]))
+  withIndex(index => expect(index.sync([inProgress], folders)[0].tasks).toEqual([doingTask]))
+  withDatabase(db => expect(db.prepare('PRAGMA user_version').get()?.user_version).toBe(2))
+})
+
+it('升级失败时回滚旧索引的表结构和版本', () => {
+  createV1Index()
+  withDatabase(db => db.exec(`
+    CREATE TRIGGER reject_update BEFORE UPDATE ON notes BEGIN SELECT RAISE(ABORT, '更新失败'); END;
+  `))
+  expect(() => new VaultIndex(filename).close()).toThrow('更新失败')
+  withDatabase(db => {
+    expect(db.prepare('PRAGMA user_version').get()?.user_version).toBe(1)
+    expect(db.prepare('SELECT * FROM tasks').get()).not.toHaveProperty('doing')
+  })
+})
+
+it.each(['application_id = 42', 'user_version = 3'])('拒绝升级其他应用或更新版本的同结构数据库 (%s)', pragma => {
+  createV1Index()
+  withDatabase(db => db.exec(`PRAGMA ${pragma}`))
+  expect(() => new VaultIndex(filename).close()).toThrow()
+  withDatabase(db => expect(db.prepare('SELECT * FROM tasks').get()).not.toHaveProperty('doing'))
+})
 
 it('从磁盘重开后按修改时间读取笔记，保留同名任务各自的路径和行号', () => {
   withIndex(index => index.sync([bookmark, project], folders))
@@ -150,5 +208,19 @@ it('拒绝接管已有的无关 SQLite 数据库', () => {
     expect(() => withIndex(index => index.sync([], folders))).toThrow()
     expect(other.prepare("SELECT name FROM sqlite_schema WHERE type='table'").all())
       .toEqual([{ name: 'mailbox' }])
+  })
+})
+
+it('旧日记即使正文未变化也能按文件名重算默认任务日期，再次扫描不重复', () => {
+  const day = { ...project, path: 'Daily/2024-01-01 归档/2024-02-29.md', raw: '# 日记\n- [ ] 早起\n- [x] 阅读 📅 2024-03-01' }
+  withIndex(index => index.sync([day], folders))
+  withDatabase(db => {
+    db.prepare('UPDATE notes SET folders = ?').run(JSON.stringify({ ...folders, projectLayout: 1, dailyTaskDate: 1 }))
+    db.prepare('UPDATE tasks SET date = NULL WHERE line = 2').run()
+  })
+  const expected = [{ label: '早起', date: '2024-02-29' }, { label: '阅读', date: '2024-03-01' }]
+  withIndex(index => {
+    expect(index.sync([day], folders)[0].tasks).toMatchObject(expected)
+    expect(index.sync([day], folders)[0].tasks).toMatchObject(expected)
   })
 })

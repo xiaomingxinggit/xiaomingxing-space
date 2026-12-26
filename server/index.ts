@@ -4,9 +4,12 @@ import type { Folders, Kind, Note, SourceFile } from '../shared/vault'
 import { parseNote } from './markdown.ts'
 
 const applicationId = 0x584d5853 // XMXS
+const schemaVersion = 2
+// 解析规则变化时，即使磁盘内容未变也需要重新计算分类。
+const folderMapping = (folders: Folders) => JSON.stringify({ ...folders, projectLayout: 1, dailyTaskDate: 2 })
 const schema = `
   PRAGMA application_id = ${applicationId};
-  PRAGMA user_version = 1;
+  PRAGMA user_version = ${schemaVersion};
   CREATE TABLE notes (
     path TEXT PRIMARY KEY, version TEXT NOT NULL, mtime REAL NOT NULL, readOnly INTEGER NOT NULL,
     raw TEXT NOT NULL, title TEXT NOT NULL, kind TEXT NOT NULL, url TEXT, status TEXT,
@@ -15,8 +18,16 @@ const schema = `
   CREATE INDEX notes_by_mtime ON notes (mtime DESC, path);
   CREATE TABLE tasks (
     path TEXT REFERENCES notes(path) ON DELETE CASCADE, line INTEGER NOT NULL,
-    label TEXT NOT NULL, done INTEGER NOT NULL, date TEXT, PRIMARY KEY (path, line)
+    label TEXT NOT NULL, done INTEGER NOT NULL, date TEXT, doing INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (path, line)
   ) STRICT;
+`
+
+// 旧索引将进行中标签留在任务标题里。清空目录映射使下次同步重新解析含任务的笔记。
+const migrateFromV1 = `
+  ALTER TABLE tasks ADD COLUMN doing INTEGER NOT NULL DEFAULT 0;
+  UPDATE notes SET folders = '' WHERE path IN (SELECT path FROM tasks);
+  PRAGMA user_version = ${schemaVersion};
 `
 
 export class VaultIndex {
@@ -29,9 +40,13 @@ export class VaultIndex {
       this.db.exec('PRAGMA busy_timeout = 250; PRAGMA foreign_keys = ON; PRAGMA trusted_schema = OFF')
       if (this.db.prepare('PRAGMA page_count').get()?.page_count === 0) {
         this.transaction(() => this.db.exec(schema))
-      } else if (this.db.prepare('PRAGMA application_id').get()?.application_id !== applicationId ||
-        this.db.prepare('PRAGMA user_version').get()?.user_version !== 1) {
-        throw new Error('无法识别此索引或版本不兼容。')
+      } else {
+        const id = this.db.prepare('PRAGMA application_id').get()?.application_id
+        const version = this.db.prepare('PRAGMA user_version').get()?.user_version
+        if (id !== applicationId || (version !== 1 && version !== schemaVersion)) {
+          throw new Error('无法识别此索引或版本不兼容。')
+        }
+        if (version === 1) this.transaction(() => this.db.exec(migrateFromV1))
       }
       // 内置 lower 仅转换 ASCII，用 JavaScript 与浏览器保持相同的大小写规则。
       this.db.function('fold', value => String(value).toLowerCase())
@@ -72,6 +87,7 @@ export class VaultIndex {
     for (const row of tasks.iterate(...args)) {
       notes.get(String(row.path))!.tasks.push({
         line: Number(row.line), label: String(row.label), done: !!row.done,
+        ...(row.doing ? { doing: true } : {}),
         date: row.date === null ? undefined : String(row.date),
       })
     }
@@ -83,13 +99,15 @@ export class VaultIndex {
     const put = this.db.prepare(`INSERT OR REPLACE INTO notes
       (path, version, mtime, readOnly, raw, title, kind, url, status, pinned, folders)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-    const task = this.db.prepare('INSERT INTO tasks (path, line, label, done, date) VALUES (?, ?, ?, ?, ?)')
-    const mapping = JSON.stringify(folders)
+    const task = this.db.prepare('INSERT INTO tasks (path, line, label, done, date, doing) VALUES (?, ?, ?, ?, ?, ?)')
+    const mapping = folderMapping(folders)
     for (const file of files) {
       const note = parseNote(file, folders)
       put.run(note.path, note.version, note.mtime, +note.readOnly, note.raw, note.title, note.kind,
         note.url ?? null, note.status ?? null, Number(!!note.pinned), mapping)
-      for (const item of note.tasks) task.run(note.path, item.line, item.label, +item.done, item.date ?? null)
+      for (const item of note.tasks) {
+        task.run(note.path, item.line, item.label, +item.done, item.date ?? null, Number(!!item.doing))
+      }
     }
   }
 
@@ -99,7 +117,7 @@ export class VaultIndex {
       const existing = new Map(rows.map(row => [row.path, row]))
       const update = this.db.prepare('UPDATE notes SET mtime = ?, readOnly = ? WHERE path = ?')
       const remove = this.db.prepare('DELETE FROM notes WHERE path = ?')
-      const mapping = JSON.stringify(folders)
+      const mapping = folderMapping(folders)
       const changed: SourceFile[] = []
       for (const file of files) {
         const old = existing.get(file.path)

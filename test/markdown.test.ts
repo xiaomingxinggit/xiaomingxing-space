@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { makeNote, parseNote, toggleTask } from '../server/markdown'
-import type { Folders } from '../shared/vault'
+import { makeNote, moveTask, parseNote, toggleTask } from '../server/markdown'
+import type { Folders, TaskState } from '../shared/vault'
 
 const folders: Folders = {
   inbox: 'Inbox',
@@ -36,6 +36,92 @@ describe('从原文定位任务', () => {
     expect(toggleTask(raw, 10, true)).toBe(prefix + '  - [x] 测试 📅 2026-12-26  \r\n* [X] 已完成')
     expect(toggleTask(raw, 11, true)).toBe(raw)
     expect(toggleTask('\uFEFF+ [X] 一', 1, false)).toBe('\uFEFF+ [ ] 一')
+  })
+
+  it('往返看板各列只改目标行的状态，保留同名任务和日期格式', () => {
+    const todo = prefix + '  1) [ ] 测试\t 📅2026-12-26  \r\n* [X] 已完成'
+    const doing = prefix + '  1) [ ] 测试 #看板/进行中\t 📅2026-12-26  \r\n* [X] 已完成'
+    const done = prefix + '  1) [x] 测试\t 📅2026-12-26  \r\n* [X] 已完成'
+    expect(moveTask(todo, 10, 'doing')).toBe(doing)
+    expect(moveTask(doing, 10, 'doing')).toBe(doing)
+    expect(moveTask(doing, 10, 'todo')).toBe(todo)
+    expect(moveTask(doing, 10, 'done')).toBe(done)
+    expect(moveTask(done, 10, 'doing')).toBe(doing)
+    expect(moveTask(done, 10, 'todo')).toBe(todo)
+    expect(moveTask(done, 11, 'done')).toBe(done)
+  })
+
+  it('只认正文结尾或有效日期前的独立标签，已勾选任务以复选框为准', () => {
+    const tasks = parse([
+      '- [ ] 草稿 #看板/进行中 📅 2026-12-26',
+      '- [ ] 回复\t#看板/进行中  ',
+      '- [x] 发布 #看板/进行中',
+      '- [ ] 讨论 #看板/进行中 的用法',
+      '- [ ] 主题#看板/进行中',
+      '- [ ] 草稿 #看板/进行中 📅 2026-02-29',
+    ].join('\n')).tasks
+    expect(tasks).toEqual([
+      { line: 1, label: '草稿', date: today, done: false, doing: true },
+      { line: 2, label: '回复', done: false, doing: true },
+      { line: 3, label: '发布', done: true },
+      { line: 4, label: '讨论 #看板/进行中 的用法', done: false },
+      { line: 5, label: '主题#看板/进行中', done: false },
+      { line: 6, label: '草稿 #看板/进行中 📅 2026-02-29', done: false },
+    ])
+  })
+
+  it('无日期时在行末空白前插入标签，列表勾选后清除标签', () => {
+    const todo = '\uFEFF+ [ ] 讨论 #看板/进行中 的用法  '
+    const doing = '\uFEFF+ [ ] 讨论 #看板/进行中 的用法 #看板/进行中  '
+    const done = '\uFEFF+ [x] 讨论 #看板/进行中 的用法  '
+    expect(moveTask(todo, 1, 'doing')).toBe(doing)
+    expect(toggleTask(doing, 1, false)).toBe(doing)
+    expect(toggleTask(doing, 1, true)).toBe(done)
+    expect(toggleTask(done, 1, false)).toBe(todo)
+  })
+
+  it('清理手动重复的末尾状态标签，避免移回待办后仍在进行中', () => {
+    const repeated = '- [ ] 计划 #看板/进行中  #看板/进行中 📅 2026-12-26'
+    expect(parse(repeated).tasks).toEqual([
+      { line: 1, label: '计划', date: today, done: false, doing: true },
+    ])
+    expect(moveTask(repeated, 1, 'todo')).toBe('- [ ] 计划 📅 2026-12-26')
+    expect(toggleTask(repeated, 1, true)).toBe('- [x] 计划 📅 2026-12-26')
+  })
+
+  it('只剩状态标签时拒绝清空任务，避免移动后无法再识别', () => {
+    expect(() => moveTask('- [ ] #看板/进行中', 1, 'todo')).toThrow(/标题/)
+    expect(() => toggleTask('- [ ] #看板/进行中', 1, true)).toThrow(/标题/)
+    expect(() => makeNote({ kind: 'tasks', title: '#看板/进行中' }, folders, today)).toThrow(/标题/)
+  })
+
+  it('只有日期的任务去除状态标签后仍保留复选框所需的空格', () => {
+    const raw = '- [ ] #看板/进行中📅2026-12-26'
+    const todo = moveTask(raw, 1, 'todo')
+    expect(todo).toBe('- [ ] 📅2026-12-26')
+    expect(parse(todo).tasks).toEqual([{ line: 1, label: '', done: false, date: today }])
+  })
+
+  it.each(['', ' 📅2026-12-26'])('保留 Obsidian 块 ID 在末尾，原样往返任务 %s', date => {
+    const original = '- [ ] 归档' + date + '  ^a1-b2  \r\n'
+    const doing = moveTask(original, 1, 'doing')
+    expect(doing).toBe(original.replace('归档', '归档 #看板/进行中'))
+    expect(parse(doing).tasks).toEqual([{
+      line: 1, label: '归档', done: false, doing: true, ...(date && { date: today }),
+    }])
+    expect(moveTask(doing, 1, 'todo')).toBe(original)
+    expect(toggleTask(doing, 1, true)).toBe(original.replace('[ ]', '[x]'))
+  })
+
+  it('拒绝移动属性、正文、代码围栏中的任务示例及越界行', () => {
+    const source = raw + '\n~~~\n- [ ] 示例\n~~~'
+    for (const line of [0, 6, 8, 13, 15]) expect(() => moveTask(source, line, 'doing')).toThrow(/任务/)
+  })
+
+  it('不会将未知状态当作待办写回任务', () => {
+    const state = 'other' as TaskState
+    expect(() => moveTask(raw, 11, state)).toThrow(/状态/)
+    expect(() => makeNote({ kind: 'tasks', title: '测试', state }, folders, today)).toThrow(/状态/)
   })
 
   it('跳过代码围栏，包括内部较短的围栏和未闭合的围栏', () => {
@@ -97,7 +183,10 @@ describe('从原文定位任务', () => {
 
 describe('按目录和属性还原笔记', () => {
   it('忽略正文中的属性写法，按完整目录匹配子目录', () => {
-    expect(parse('type: daily', 'Projects/旧版/A.md')).toMatchObject({ kind: 'projects', title: 'A' })
+    expect(parse('type: daily', 'Projects/旧版.md').kind).toBe('projects')
+    expect(parse('type: daily', 'Projects/旧版/A.md')).toMatchObject({ kind: 'notes', title: 'A' })
+    expect(parse('', 'Projects/城市摄影/项目主页.md')).toMatchObject({ kind: 'projects', title: '城市摄影' })
+    expect(parse('---\ntype: project\n---', 'Projects/旧版/A.md').kind).toBe('projects')
     expect(parse('url: https://example.org', 'Projects2/A.md').kind).toBe('notes')
     expect(parse('', '日志/日记/2026/12/2026-12-26.md').kind).toBe('daily')
   })
@@ -124,6 +213,16 @@ describe('生成新文件', () => {
     expect(parse(task.raw).tasks).toMatchObject([{ label: '采购', date: today, done: false }])
   })
 
+  it.each([
+    ['todo', '- [ ] 采购 📅 2026-12-26\n'],
+    ['doing', '- [ ] 采购 #看板/进行中 📅 2026-12-26\n'],
+    ['done', '- [x] 采购 📅 2026-12-26\n'],
+  ] as const)('在 %s 列新建今日任务', (state, raw) => {
+    expect(makeNote({ kind: 'tasks', title: '采购', state }, folders, today)).toEqual({
+      path: 'Inbox/采购.md', raw,
+    })
+  })
+
   it('用首行命名随手记，保留完整原文', () => {
     const body = '  计划\r\n- [ ] 记录  '
     expect(makeNote({ kind: 'memo', title: '', body }, folders, today)).toEqual({ path: 'Inbox/计划.md', raw: body })
@@ -132,7 +231,10 @@ describe('生成新文件', () => {
   it('用安全的文件名保存项目，保留标题中的标点和正文中的任务', () => {
     const title = '方案 A/B: 讨论'
     const note = makeNote({ kind: 'projects', title, body: '- [ ] 评审' }, folders, today)
-    expect(note.path).toBe('Projects/方案 A B 讨论.md')
+    expect(note.path).toBe('Projects/方案 A B 讨论/项目主页.md')
+    expect(note.raw).toContain('created: ' + today)
+    expect(note.raw).toContain('## 项目目标')
+    expect(note.raw).toContain('## 任务')
     expect(parse(note.raw)).toMatchObject({ title, kind: 'projects', status: 'active', tasks: [{ label: '评审' }] })
   })
 
@@ -162,4 +264,22 @@ describe('生成新文件', () => {
       expect(parse(`---\ntype: bookmark\nurl: "${url}"\n---`).url).toBeUndefined()
     },
   )
+})
+
+it('日记任务默认归入文件名当天，明确指定日期优先，状态回写不向原文补日期', () => {
+  const path = '日志/日记/2024/02/2024-02-29 写生.md'
+  const raw = '# 写生\r\n想法\r\n- [ ] 订车 ^trip\r\n- [ ] 选地点 📅 2024-03-01\r\n- [x] 整理\r\n'
+    + '~~~md\r\n- [ ] 示例\r\n~~~\r\n%%\r\n- [ ] 暂不安排\r\n%%'
+  expect(parse(raw, path).tasks).toEqual([
+    { label: '订车', line: 3, date: '2024-02-29', done: false },
+    { label: '选地点', line: 4, date: '2024-03-01', done: false },
+    { label: '整理', line: 5, date: '2024-02-29', done: true },
+  ])
+  const doing = moveTask(raw, 3, 'doing')
+  expect(doing).toBe(raw.replace('订车 ^trip', '订车 #看板/进行中 ^trip'))
+  expect(moveTask(doing, 3, 'done')).toBe(raw.replace('[ ] 订车', '[x] 订车'))
+  expect(parse(doing, path).tasks[0]).toMatchObject({ doing: true, date: '2024-02-29' })
+  for (const other of ['Inbox/2024-02-29.md', '日志/日记/2025-02-29.md', '日志/日记/随笔.md']) {
+    expect(parse(raw, other).tasks[0].date).toBeUndefined()
+  }
 })
