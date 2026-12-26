@@ -1,0 +1,29 @@
+# Local dependencies and generated files
+node_modules/
+dist/
+dist-electron/
+release/
+coverage/
+*.tsbuildinfo
+.vite/
+test-results/
+playwright-report/
+playwright/.cache/
+test/screenshots/
+
+# Local settings, secrets and logs
+.env
+.env.*
+!.env.example
+*.local
+*.log
+logs/
+*.pem
+*.pfx
+*.p12
+.worktrees/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.sw?
