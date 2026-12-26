@@ -1,32 +1,15 @@
-import { _electron as electron, expect, test } from '@playwright/test'
+import { expect, test } from '@playwright/test'
 import pkg from '../../package.json' with { type: 'json' }
 
-test('桌面窗口通过受限的预加载接口读取应用版本', async () => {
-  const app = await electron.launch({ args: ['.'] })
-  try {
-    const page = await app.firstWindow()
-    await expect(page).toHaveTitle('Xiaomingxing Space')
-    await expect(page.getByRole('heading', { name: 'Xiaomingxing Space' })).toBeVisible()
-    await expect(page.getByRole('status')).toContainText('主进程已连接')
-    await expect(page.getByRole('status')).toContainText(`v${pkg.version}`)
-    await page.locator('main img').evaluate((img: HTMLImageElement) => img.decode())
-
-    const exposed = await page.evaluate(() => ({
-      api: Object.keys(window.desktop),
-      ipc: 'ipcRenderer' in window,
-      node: 'require' in window || 'process' in window,
-    }))
-    expect(exposed).toEqual({ api: ['getVersion'], ipc: false, node: false })
-
-    await app.evaluate(({ ipcMain }) => ipcMain.removeHandler('app:get-version'))
-    await page.reload()
-    await expect(page.getByRole('status')).toContainText('无法连接主进程')
-    await app.evaluate(({ ipcMain, app }) => {
-      ipcMain.handle('app:get-version', () => app.getVersion())
-    })
-    await page.getByRole('button', { name: '重新连接' }).click()
-    await expect(page.getByRole('status')).toContainText(`v${pkg.version}`)
-  } finally {
-    await app.close()
-  }
+test('浏览器可以直接打开首页并加载版本号与图标', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  await page.goto('/')
+  await expect(page).toHaveTitle('Xiaomingxing Space')
+  await expect(page.getByRole('heading', { name: 'Xiaomingxing Space' })).toBeVisible()
+  await expect(page.getByText(`v${pkg.version}`, { exact: true })).toBeVisible()
+  await page.locator('main img').evaluate((img: HTMLImageElement) => img.decode())
+  const fits = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)
+  expect(fits).toBe(true)
+  expect(errors).toEqual([])
 })

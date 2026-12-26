@@ -2,28 +2,24 @@
   "name": "xiaomingxing-space",
   "version": "0.1.0",
   "private": true,
-  "description": "Xiaomingxing Space 桌面应用",
+  "description": "Xiaomingxing Space Web 应用",
   "type": "module",
-  "main": "dist-electron/main/index.js",
   "engines": {
     "node": ">=22.12.0"
   },
   "scripts": {
     "dev": "vite",
-    "start": "electron .",
+    "start": "vite",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json",
     "build": "npm run typecheck && vite build",
-    "dist": "npm run build && electron-builder --publish never",
+    "preview": "vite preview",
     "test": "vitest run",
     "test:e2e": "vite build && playwright test",
     "check": "npm run typecheck && npm test && npm run test:e2e"
   },
-  "overrides": {
-    "electron-builder": {
-      "minimatch@>=9 <11": "^11.0.27",
-      "semver@7": "^7.8.6",
-      "tar@7": "^8.2.1"
-    }
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",
@@ -32,14 +28,9 @@
     "@types/react": "^19.2.16",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^6.0.2",
-    "electron": "^45.8.2",
-    "electron-builder": "^26.18.0",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
     "tailwindcss": "^4.3.0",
     "typescript": "^6.0.3",
     "vite": "^8.4.6",
-    "vite-plugin-electron": "^1.2.0",
     "vitest": "^5.1.2"
   }
 }

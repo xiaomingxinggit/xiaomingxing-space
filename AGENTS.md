@@ -10,15 +10,15 @@
 
 ## 开发边界
 
+- 本项目是个人工作台，当前以 Web 开发为主，默认只构建浏览器可用的静态站点。无需引入桌面运行时、本地特权接口或跨平台应用打包流程。
 - 默认使用中文沟通和编写文档。源码用严格模式 TypeScript，遵循 `.editorconfig`，使用 npm 并同步更新 `package-lock.json`。
-- `src/` 使用 React 和 Tailwind CSS。界面只通过 `window.desktop` 调用本地能力，禁止在渲染进程直接使用 Node.js 或 Electron 特权接口。
-- `electron/main/` 管理桌面窗口和本地服务。`electron/preload/` 只暴露具名方法。IPC 通道和类型统一放入 `shared/`，主进程校验来源和输入。保持上下文隔离和沙箱，关闭 Node 集成。
+- `src/` 使用 React 和 Tailwind CSS，浏览器端代码使用标准 Web API。Vite 从 `package.json` 注入版本号，当前无需后端服务。
 - 不将密钥、本地环境配置、依赖目录、构建或测试产物纳入 Git。项目技能与应用源码分开维护，不随应用分发。
 
 ## 验证
 
 交付前加载 [verification-before-completion](.agents/skills/verification-before-completion/SKILL.md)，根据改动执行检查，报告已验证的结果和未覆盖的范围。
 
-- 首次安装或锁文件变更后使用 `npm ci`。应用代码变更运行 `npm run check`，覆盖类型检查、Vitest 和真实 Electron 窗口测试。
-- 单元测试用 `test/**/*.test.ts`，桌面测试放在 `test/e2e/*.spec.ts`。涉及交互或样式时，用 `npm run dev` 检查实际窗口。
-- 修改构建、依赖或打包配置后运行 `npm run dist`，检查目标平台产物。开发服务、测试构建和打包依次运行，避免覆盖彼此的输出。
+- 首次安装或锁文件变更后使用 `npm ci`。首次运行端到端测试前，用 `npx playwright install chromium --only-shell` 安装测试浏览器。
+- 应用代码变更后运行 `npm run check`，覆盖类型检查、Vitest 单元测试和 Playwright 浏览器测试。单元测试放在 `test/`，端到端测试放在 `test/e2e/*.spec.ts`。
+- 涉及交互或样式时，用 `npm run dev` 在浏览器中检查桌面和移动视口。修改构建配置或依赖后运行 `npm run build`，用 `npm run preview` 检查 `dist/` 中的静态站点。

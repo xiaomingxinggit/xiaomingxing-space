@@ -1,22 +1,14 @@
-# Xiaomingxing Space 初始化实施计划
+# Xiaomingxing Space Web 初始化实施计划
 
-> 使用 Superpowers 的 `executing-plans` 逐项执行。依据见[初始化设计](../specs/2026-12-26-initialization-design.md)。
+> 按 [Web 初始化设计](../specs/2026-12-26-initialization-design.md) 执行。以浏览器作为开发和验收入口。
 
-**目标**　从 electron-vite-react 建立可运行的本地 Git 项目。
+## Task 1 改用浏览器运行
 
-**架构与技术栈**　Vite 编译 React、主进程及预加载脚本，三者使用 TypeScript。预加载层用 `window.desktop.getVersion(): Promise<string>` 读取主进程的应用版本。
+- [x] 在 `test/` 用 Vitest 验证 React 在没有桌面环境时仍显示版本号，用 Playwright 校验桌面和手机宽度。先在原页面复现失败。
+- [x] 修改 `src/App.tsx` 直接读取项目版本，保留现有视觉样式。清理桌面专用代码、依赖、配置和生成物。
+- [x] 整理 `package.json` 与 Vite 配置，运行 `npm ci` 验证锁文件。
 
-## 约束与检查重点
+## Task 2 核对开发与交付流程
 
-仅在本地初始化。重点检查项目技能的可移植性、非应用页面的调用、预加载缺失、开发与生产资源路径、打包内容。
-
-## Task 1 项目基础
-
-- [x] 建立 Git 忽略规则、复制 `.agents/skills` 和上游许可，核对 15 个技能入口。
-- [x] 调整 `package.json`、Vite、TypeScript 与 electron-builder 配置，生成并验证 `package-lock.json`。
-
-## Task 2 最小桌面应用
-
-- [x] 在 `test/` 编写来源校验单元测试及 `test/e2e/` 启动测试，先确认未实现时失败。
-- [x] 实现 `electron/main/`、`electron/preload/`、`shared/` 与 `src/`，检查页面显示实际版本，测试错误反馈和权限边界。
-- [x] 编写 `AGENTS.md`、`README.md`，执行类型检查、单元测试、桌面测试和本地打包，核查 Git 文件清单。
+- [x] 更新 `AGENTS.md` 与 `README.md`，保留 15 个项目级技能与脚手架许可。
+- [x] 运行 `npm run dev`、`npm run check`、`npm run build` 和预览，确认浏览器页面可用，产物只有 Web 资源。
