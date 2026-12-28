@@ -60,7 +60,7 @@ function FolderTree({ tree, selected, expanded, toggle, select, unit }: {
           else select(path)
         }}>
         <span className="tree-arrow">{branch && <Icon name="right" />}</span>
-        <Icon name={path ? open ? 'folderOpen' : 'projects' : 'grid'} className="tree-icon" />
+        <Icon name={path ? open ? 'folderOpen' : 'folder' : 'grid'} className="tree-icon" />
         <span className="ellipsis">{name}</span>
         {folder.count > 0 && <small>{folder.count}</small>}
       </button>
@@ -148,7 +148,7 @@ export function FileExplorer({ tree, current, setSelected, toolbar, count, child
       <div className="explorer-toolbar">
         <button ref={menu} className="tree-toggle" aria-label="切换目录" aria-expanded={showTree}
           aria-controls="vault-directory" onClick={() => setShowTree(!showTree)}>
-          <Icon name="projects" />目录
+          <Icon name="folder" />目录
         </button>
         {toolbar}
       </div>

@@ -69,7 +69,7 @@ export function VaultBrowser({ vault, actions, offline, visited }: {
       </div>
     </header>
     <ModuleStats name="资产库" metrics={[
-      ['Markdown', vault.files.length, 'file'], ['文件夹', tree.size - 1, 'projects', 'violet'],
+      ['Markdown', vault.files.length, 'file'], ['文件夹', tree.size - 1, 'folder', 'violet'],
       ['今日更新', updated, 'edit', 'mint'],
     ]} />
     <FileExplorer {...{ tree, current, setSelected }} unit="篇 Markdown" count={(term ? '找到 ' : '') + files.length + ' 篇'}

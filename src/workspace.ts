@@ -49,7 +49,7 @@ export interface Actions {
 
 export const appearance: Record<Kind, { icon: string; color: string }> = {
   notes: { icon: 'file', color: 'blue' }, daily: { icon: 'daily', color: 'gold' },
-  projects: { icon: 'rocket', color: 'violet' }, bookmarks: { icon: 'link', color: 'mint' },
+  projects: { icon: 'projects', color: 'violet' }, bookmarks: { icon: 'link', color: 'mint' },
 }
 
 export function fileColor(file: Note) {

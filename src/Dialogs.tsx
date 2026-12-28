@@ -171,7 +171,7 @@ export function CreateDialog({ kind, vault, defaults, draft, setDraft, close, ac
         <span><Icon name="folderOpen" />每个项目都会创建独立文件夹</span>
         <small><span><Icon name="file" />{projectHome}</span>
           <span><Icon name="file" />{progressFile}</span>
-          {projectFolders.map(folder => <span key={folder}><Icon name="projects" />{folder}</span>)}
+          {projectFolders.map(folder => <span key={folder}><Icon name="folder" />{folder}</span>)}
         </small>
       </div>}
       {error && <div className="error-notice" role="alert">{error}</div>}

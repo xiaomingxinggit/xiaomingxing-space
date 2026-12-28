@@ -71,7 +71,7 @@ function HomeProject({ project, actions }: { project: Project; actions: Actions 
   const color = fileColor(file)
   return (
     <button className={'project ' + color} onClick={() => actions.go('projects', undefined, file.path)} title={file.path}>
-      <span className="tile"><Icon name="rocket" /></span>
+      <span className="tile"><Icon name="projects" /></span>
       <span className="prow">
         <span className="ptitle"><span className="ellipsis">{project.label}</span>
           <small>{!total ? '尚未规划' : project.mode === 'ongoing' ? '持续运营' : done + ' / ' + total}</small></span>
@@ -216,7 +216,7 @@ export function Home({ vault, actions, tasks, projects }: ViewProps) {
         <div className="pile">
           {active.slice(0, 3).map(p => <HomeProject key={p.home.path} project={p} actions={actions} />)}
           {!active.length && <div className="welcome">
-            <span className="empty-icon"><Icon name="rocket" /></span>
+            <span className="empty-icon"><Icon name="projects" /></span>
             <p>还没有进行中的项目</p>
           </div>}
         </div>

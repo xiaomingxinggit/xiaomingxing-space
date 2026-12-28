@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { projectModes, projectStatuses, type Project } from '../shared/projects'
 import type { Attachment, Note, ProjectStatus, Snapshot } from '../shared/vault'
 import { AttachmentPreview, AttachmentRow, useAttachmentInput } from './Attachments'
-import { Icon } from './Icon'
+import { Icon, IconPath } from './Icon'
 import { ProjectTree } from './ProjectTree'
 import { ProjectProgress } from './ProjectProgress'
 import { Progress, ProjectOverview, type ProjectDraft, type ProjectTools } from './ProjectOverview'
@@ -30,7 +30,7 @@ function ProjectCard({ project, today, enter }: { project: Project; today: strin
   const summary = (end && end.reason) || goal || project.dir || home.path
   return <article className={'project-card card ' + fileColor(home)}>
     <button className="project-card-title" onClick={() => enter(home.path)} title={home.path}>
-      <span className="tile"><Icon name="rocket" /></span>
+      <span className="tile"><Icon name="projects" /></span>
       <strong className="ellipsis">{project.label}</strong>
       <span className="project-badge" data-status={status}>{Object.hasOwn(projectStatuses, status)
         ? projectStatuses[status as ProjectStatus] : status}</span>
@@ -99,7 +99,8 @@ function ProjectArt() {
     <path d="M80 60V29q0-5 5-5h32q5 0 5 5v30" fill="var(--paper)" stroke="currentColor" />
     <path d="m89 38 3 3 6-7m6 4h10m-25 9h25" stroke="currentColor" />
     <path d="M33 55q-1-5 5-5h33l6 6h56q6 0 5 6l-5 26q-1 5-6 5H47q-6 0-7-6Z" fill="currentColor" />
-    <path d="M47 58h18M83 73h12m-6-6v12" stroke="white" strokeWidth="2" />
+    <path d="M47 58h18" stroke="white" strokeWidth="2" />
+    <g transform="translate(77 62)" stroke="white" strokeWidth="2"><IconPath name="projects" /></g>
     <path d="m24 31 5 4m-5 10-7-1m118-8 6-5m1 14 9-1" stroke="#ff924f" strokeWidth="2.5" />
     <path d="M127 9q0 8 7 8-7 0-7 8 0-8-7-8 7 0 7-8M25 65q0 7 6 7-6 0-6 7 0-7-6-7 6 0 6-7" fill="currentColor" />
   </svg>

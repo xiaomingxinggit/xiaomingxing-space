@@ -35,12 +35,12 @@ const paths: Record<string, string> = {
   daily: 'M5 5h14a2 2 0 0 1 2 2v12q0 2-2 2H5q-2 0-2-2V7a2 2 0 0 1 2-2M7 3v4M17 3v4M3 10h18M8 15h3',
   notes: 'M6 3h11q2 0 2 2v14q0 2-2 2H6q-2 0-2-2V5q0-2 2-2ZM8 3v18M11 8h5M11 12h3',
   file: 'M6 3h8l5 5v11q0 2-2 2H6q-2 0-2-2V5q0-2 2-2ZM13 3v6h6M8 13h7M8 17h5',
-  projects: 'M4 5h6l2 2h8q1.5 0 1.5 1.5v10Q21.5 20 20 20H4q-1.5 0-1.5-1.5V6.5Q2.5 5 4 5ZM3 10h18',
+  folder: 'M4 5h6l2 2h8q1.5 0 1.5 1.5v10Q21.5 20 20 20H4q-1.5 0-1.5-1.5V6.5Q2.5 5 4 5ZM3 10h18',
+  projects: 'M4.5 6Q10-1 15.5 4.5l2.7 2.7v1.7h1.7L22 11l-4.6 4.6-2.1-2.1v-1.7h-1.7L9.5 7.7Q7.8 6 4.5 6ZM10.2 8.4l-7.5 8.7a2.4 2.4 0 0 0 3.4 3.4l7.3-8.9',
   bookmarks: 'M7 3h10q2 0 2 2v16l-7-4.5L5 21V5q0-2 2-2Z',
   vault: 'm2 8 10-5 10 5-10 5L2 8ZM2 12l10 5 10-5M2 16l10 5 10-5',
   edit: 'M12 4H6q-2 0-2 2v12q0 2 2 2h12q2 0 2-2v-6M16.5 5.5l2 2M10 12l8-8a1.7 1.7 0 1 1 2.5 2.5l-8 8-3.5 1z',
   corner: 'M20 5v8q0 2-2 2H4m5-5-5 5 5 5',
-  rocket: 'M9 15l-3-3Q12 2 21 3q.5 9-9 15zM8 9l-3 .2L2.5 13l4 1M15 16l-.2 3L11 21.5l-1-4M6.5 17.5 4 20M17 9a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
   book: 'M12 6Q8 3 2 5v14q5-2 10 1 5-3 10-1V5q-6-2-10 1v14',
   camera: 'M4 7h4l2-3h4l2 3h4q2 0 2 2v9q0 2-2 2H4q-2 0-2-2V9q0-2 2-2ZM16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0',
   recent: 'M3 10a9 9 0 1 1 2 8M3 5v5h5m4-3v5l3 2',
@@ -52,10 +52,14 @@ const paths: Record<string, string> = {
   arrow: 'M4 12h16m-7-7 7 7-7 7',
 }
 
+export function IconPath({ name }: { name: string }) {
+  return <path d={paths[name]} />
+}
+
 export function Icon({ name, className }: { name: string, className?: string }) {
   return (
     <svg className={className ? `ico ${className}` : 'ico'} viewBox="0 0 24 24" aria-hidden="true">
-      <path d={paths[name]} />
+      <IconPath name={name} />
     </svg>
   )
 }

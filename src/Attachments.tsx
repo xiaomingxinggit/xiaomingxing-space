@@ -284,7 +284,7 @@ export function Attachments({ vault, projects, upload, disabled }: {
         </div>}
       </section>
     </div>
-    <small className="asset-destination"><Icon name="projects" />这里添加的文件存入 _Attachments</small>
+    <small className="asset-destination"><Icon name="folder" />这里添加的文件存入 _Attachments</small>
     {preview && <AttachmentPreview file={preview} vaultName={vault.name} close={() => setPreview(undefined)}
       missing={!assets.some(file => file.id === preview.id)} />}
   </section>

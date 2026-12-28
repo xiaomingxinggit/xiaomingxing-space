@@ -109,7 +109,7 @@ export function ProjectOverview(props: ProjectTools) {
   return <>
     <header className="project-heading">
       <div className="project-identity">
-        <span className="tile"><Icon name="rocket" /></span>
+        <span className="tile"><Icon name="projects" /></span>
         <div><h1>{project.label}</h1>
           <span title={home.path}>{projectModes[mode]} · {dir || '单文件 · ' + home.path}</span>
         </div>
