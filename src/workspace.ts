@@ -5,6 +5,26 @@ export const pages = {
   projects: '项目', attachments: '附件库', apps: '应用', vault: '本地资产库',
 }
 export type Page = keyof typeof pages
+export type WorkspaceRoute = { page: Page; project: string; canvas: boolean; legacy?: boolean }
+
+export function parseRoute(hash: string): WorkspaceRoute {
+  const [key, query] = hash.slice(1).split('?')
+  const page = key === 'board' ? 'tasks' : Object.hasOwn(pages, key) ? key as Page : 'home'
+  const params = new URLSearchParams(query)
+  const project = params.get('project') ?? ''
+  // 旧项目看板书签直接打开项目详情，避免在普通 TODO 中误建任务。
+  if (page === 'tasks' && project) return { page: 'projects', project, canvas: false, legacy: true }
+  if (page === 'projects' && project) return { page, project, canvas: params.get('view') === 'canvas' }
+  return { page, project: '', canvas: false }
+}
+
+export function routeHash({ page, project, canvas }: WorkspaceRoute) {
+  if (page === 'home') return ''
+  if (page === 'tasks') return '#board'
+  if (page === 'projects' && project) return '#projects?' + new URLSearchParams({ project, ...(canvas ? { view: 'canvas' } : {}) })
+  return '#' + page
+}
+
 export function obsidianUrl(vault: string, path?: string) {
   return 'obsidian://open?vault=' + encodeURIComponent(vault) + (path ? '&file=' + encodeURIComponent(path) : '')
 }
@@ -17,7 +37,7 @@ export type Item = { file: Note; task: Task }
 export const columns = { todo: '待办', doing: '进行中', done: '已完成' } as const
 export const states = Object.keys(columns) as TaskState[]
 export const stateOf = (task: Task): TaskState => task.done ? 'done' : task.doing ? 'doing' : 'todo'
-export type TaskDefaults = { state: TaskState; target?: Note; day?: string; afterCreate?: (day: string) => void }
+export type TaskDefaults = { state: TaskState; day?: string; afterCreate?: (day: string) => void }
 export type Write = (action: Mutation) => Promise<Note | undefined>
 export interface Actions {
   open: (file: Note, edit?: boolean) => void

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { everydayTasks, groupProjects } from '../shared/projects'
+import { everydayTasks, groupProjects, legacyItems } from '../shared/projects'
 import { addProgress, editMilestone, milestones, updateProperty } from '../shared/project-markdown'
 import type { Note } from '../shared/vault'
 
@@ -9,12 +9,13 @@ function note(path: string, label: string, project = false): Note {
     version: 'test', mtime: 5, tasks: [{ line: 11, label, done: !project }], readOnly: false }
 }
 
-it('首页、管理面板与TODO按文件夹归属，子文档不会算作独立项目或串进相邻工程', () => {
+it('首页和面板仅按进度文件统计，子文档不会算作独立项目或串进相邻工程', () => {
   const home = note('摄影/项目主页.md', '摄影', true)
   const doc = note('摄影/资料/路线.md', '路线')
   const extra = note('摄影/会议纪要.md', '会议', true)
   const old = note('旅行.md', '旅行', true)
-  const projects = groupProjects([extra, old, note('摄影集/资料/其他.md', '另一个'), home, doc], [
+  const progress = { ...note('摄影/项目进度.md', '项目进度'), raw: '# 项目进度\n- [ ] 准备\n  - [x] 路线\n  - [ ] 相机\n- [ ] 发布' }
+  const projects = groupProjects([extra, old, progress, note('摄影集/资料/其他.md', '另一个'), home, doc], [
     { path: '03_Projects/摄影/附件/海报.png', size: 7, mtime: 30, id: 'a' },
     { path: '03_Projects/摄影集/海报.png', size: 1, mtime: 40, id: 'b' },
     { path: '03_Projects/摄影/资料/旧参考.pdf', size: 3, mtime: 28, id: 'c' },
@@ -24,8 +25,33 @@ it('首页、管理面板与TODO按文件夹归属，子文档不会算作独立
   expect(projects[0]).toMatchObject({ home, dir: '03_Projects/摄影', done: 1, updated: 30,
     goal: '整理采集的素材', attachments: [{ id: 'a' }, { id: 'c' }, { id: 'd' }] })
   expect(projects[0]).not.toHaveProperty('files')
-  expect(projects[0].tasks.map(t => t.file.title).sort()).toEqual(['会议', '摄影', '路线'])
+  expect(projects[0]).toMatchObject({ progress, total: 3, done: 1 })
+  expect(projects[0].tree.map(t => t.title)).toEqual(['准备', '路线', '相机', '发布'])
   expect(projects[1]).toMatchObject({ home: old, attachments: [] })
+})
+
+it('导入旧任务保留子任务、优先级、开始日期和旧文件推断的计划日，拒绝不完整的原文', () => {
+  const file = note('摄影/TODO/2028-01-03.md', '计划')
+  file.raw = '# 计划\n- [ ] 现场 ⏫ 📅 2028-01-05\n  - [x] 拍照 🛫 2028-01-02\n- [ ] 筛选 #看板/进行中 📅 2028-01-04'
+  file.tasks = [
+    { line: 2, label: '现场 ⏫', date: '2028-01-05', done: false },
+    { line: 3, label: '拍照 🛫 2028-01-02', date: '2028-01-03', done: true },
+    { line: 4, label: '筛选', date: '2028-01-04', doing: true, done: false },
+  ]
+  expect(legacyItems([file])).toMatchObject([
+    { title: '现场', depth: 0, due: '2028-01-05', priority: 'high' },
+    { title: '拍照', depth: 1, start: '2028-01-02', due: '2028-01-03', done: true },
+    { title: '筛选', depth: 0, due: '2028-01-04' },
+  ])
+  expect(() => legacyItems([{ ...file, raw: file.raw + '\n~~~' }])).toThrow(/2028-01-03.md/)
+})
+
+it('导入保留正文里的看板标签，旧版紧贴标题或放在状态前的日期不重复写入', () => {
+  const file = note('摄影/TODO/2028-01-03.md', '外拍')
+  file.raw = '- [ ] 示例 #看板/进行中 标签 #看板/进行中 📅 2028-01-03\n- [x] 外拍 📅 2028-01-03 #看板/进行中\n- [ ] 取景📅2028-01-03'
+  const titles = ['示例 #看板/进行中 标签', '外拍', '取景']
+  file.tasks = titles.map((label, index) => ({ line: index + 1, label, date: '2028-01-03', done: index === 1, doing: index === 0 }))
+  expect(legacyItems([file]).map(item => item.title)).toEqual(titles)
 })
 
 it('更新画板计入项目最近修改，画板本身不算额外的项目附件', () => {
@@ -48,7 +74,7 @@ it('项目目标保留多行正文，同名项目可按所在目录区分，任�
   expect(first.title).toBe('摄影')
 })
 
-it('普通 TODO 始终排除项目根目录、资料、已结束和旧版项目，切换项目时任务仍可查看', () => {
+it('普通 TODO 始终排除项目根目录、资料、已结束和旧版项目，旧文件中的任务不会重复计入新进度', () => {
   const home = note('摄影/项目主页.md', '摄影', true)
   const doc = note('摄影/资料/路线.md', '路线')
   const paused = { ...note('摄影集/项目主页.md', '摄影集', true), status: 'paused' }
@@ -67,9 +93,9 @@ it('普通 TODO 始终排除项目根目录、资料、已结束和旧版项目�
     expect(project).toMatchObject({ mode: 'ongoing', closed: status !== 'active' })
     expect(project).not.toHaveProperty('focus')
     expect(project.history[0]).toMatchObject({ date: '2026-12-26', status: '已终止', reason: '设备故障' })
-    expect(project.tasks).toHaveLength(2)
+    expect(project.total).toBe(0)
     expect(everydayTasks(files, '03_Projects').map(t => t.file.title)).toEqual(['草稿', '日记', '记事'])
-    expect(groups.find(p => p.home === paused)?.tasks).toHaveLength(1)
+    expect(groups.find(p => p.home === paused)?.total).toBe(0)
   }
 })
 

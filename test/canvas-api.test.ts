@@ -262,7 +262,8 @@ it('画板复用项目上传，图片、视频和文档保留原件，重名另�
   const [project] = groupProjects(next.files, next.attachments, '03_Projects')
   expect(project.attachments).toHaveLength(5)
   expect(project).not.toHaveProperty('files')
-  expect(project.tasks.map(t => t.task.label)).toEqual(['铺地板'])
+  expect(project.total).toBe(0)
+  expect(project.legacy.flatMap(f => f.tasks.map(t => t.label))).toEqual(['铺地板'])
   expect(await (await request()).json()).toMatchObject({ document: blank, version: null })
   expect(await readdir(join(root, dir))).not.toContain('项目画板.canvas')
   const document: CanvasDocument = {

@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { isClosed, projectModes, projectStatuses, type Project } from '../shared/projects'
 import { section, type Milestone } from '../shared/project-markdown'
 import type { ProjectMode, ProjectStatus } from '../shared/vault'
+import type { TreeItem } from '../shared/project-tree'
 import { Modal } from './Dialogs'
 import { Icon } from './Icon'
 import { useUnsaved } from './useVault'
@@ -9,7 +10,8 @@ import { IconButton } from './Views'
 import type { Actions, Write } from './workspace'
 
 type Sheet = { kind: 'overview'; source: Project; next?: ProjectStatus }
-export type ProjectDraft = Sheet | { kind: 'progress' | 'milestone'; source: Project; milestone?: Milestone; index?: number }
+export type TreeDraft = { kind: 'tree'; source: Project; item?: TreeItem; parent?: TreeItem }
+export type ProjectDraft = Sheet | TreeDraft | { kind: 'progress' | 'milestone'; source: Project; milestone?: Milestone; index?: number }
 
 export interface ProjectTools {
   project: Project
@@ -19,20 +21,17 @@ export interface ProjectTools {
   actions: Actions
   busy: boolean
   error: string
-  board: (path: string) => void
 }
 
-export function Progress({ project, board }: Pick<ProjectTools, 'project' | 'board'>) {
-  const total = project.tasks.length
-  const percent = total ? Math.round(100 * project.done / total) : 0
-  const ongoing = project.mode === 'ongoing'
-  return <button className="project-meter" onClick={() => board(project.home.path)} aria-label="查看项目 TODO"
-    title={project.label + ' · 查看项目 TODO'} aria-description={project.label + '，已完成 ' + project.done + ' / ' + total}>
-    <span><span>任务进度<span className="meter-link">TODO<Icon name="right" /></span></span>{!ongoing && <strong>{project.done} / {total}</strong>}</span>
-    {ongoing
-      ? <span className="project-running"><strong>累计完成 {project.done} 项</strong><span>未完成 {total - project.done} 项</span></span>
-      : <progress aria-label="项目任务进度" value={percent} max="100" />}
-  </button>
+export function Progress({ project }: Pick<ProjectTools, 'project'>) {
+  const { done, total, mode } = project
+  const percent = total ? Math.round(100 * done / total) : 0
+  return <div className="project-meter">
+    <span><span>项目进度</span><strong>{!total ? '尚未规划' : mode === 'ongoing'
+      ? '累计完成 ' + done + ' 项 · 未完成 ' + (total - done) + ' 项'
+      : done + ' / ' + total + ' · ' + percent + '%'}</strong></span>
+    {mode !== 'ongoing' && <progress aria-label="项目进度" value={percent} max="100" />}
+  </div>
 }
 
 function EditOverview({ project, write, busy, actions, error, sheet, close }: ProjectTools & {
@@ -68,7 +67,7 @@ function EditOverview({ project, write, busy, actions, error, sheet, close }: Pr
     </div>
     <form onSubmit={save}>
       {next ? <>
-        <p className="close-note">「{project.label}」将退出工作台统计和日常 TODO。文件及任务都会保留，之后可以恢复项目。</p>
+        <p className="close-note">「{project.label}」将退出工作台统计。文件及任务都会保留，之后可以恢复项目。</p>
         <label>{stopped ? '终止原因' : '项目成果'}
           <input value={reason} required maxLength={500} readOnly={busy}
             placeholder={stopped ? '为什么决定停在这里？' : '最终交付了什么？'} onChange={e => setReason(e.target.value)} />
@@ -96,7 +95,7 @@ function EditOverview({ project, write, busy, actions, error, sheet, close }: Pr
 }
 
 export function ProjectOverview(props: ProjectTools) {
-  const { project, actions, write, board } = props
+  const { project, actions, write } = props
   const { home, dir, goal, mode, history } = project
   const end = history.find(event => event.status === (home.status === 'stopped' ? '已终止' : '已完成'))
   const { draft, setDraft } = props
@@ -139,7 +138,6 @@ export function ProjectOverview(props: ProjectTools) {
         {project.closed && end?.reason &&
           <div className="project-outcome"><strong>{status === 'stopped' ? '终止原因' : '项目成果'}</strong>{end.reason}</div>}
       </div>
-      <Progress project={project} board={board} />
     </section>
     {draft?.kind === 'overview' && <EditOverview {...props} sheet={draft} close={() => setDraft(undefined)} />}
   </>

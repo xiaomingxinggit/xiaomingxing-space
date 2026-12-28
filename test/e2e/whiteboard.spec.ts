@@ -274,6 +274,8 @@ test('画板可以放入已有附件、编辑表格、清空后撤销并切换�
 })
 
 test('画板连续加入附件不会互相盖住，同一个文件再次引用不写副本', async ({ page }) => {
+  const progress = '# 项目进度\n\n- [ ] 核对尺寸\n'
+  await writeFile(join(dir, '项目进度.md'), progress)
   await open(page)
   for (const title of ['尺子.md', '配色.txt']) {
     const picker = page.waitForEvent('filechooser')
@@ -294,7 +296,11 @@ test('画板连续加入附件不会互相盖住，同一个文件再次引用�
   }
   expect((await readdir(join(dir, '附件'))).sort()).toEqual(['明细.txt', '尺子.md', '配色.txt'].sort())
   await btn(page, '退出').click()
-  await expect(page.getByRole('region', { name: '项目管理' })).toContainText('0 / 1')
+  const tree = page.getByRole('region', { name: '项目进度', exact: true })
+  await expect(tree).toContainText('0 / 1')
+  await expect(tree.getByRole('checkbox', { name: '核对尺寸' })).toBeVisible()
+  await expect(tree).not.toContainText(/不计入项目|画平面图/)
+  expect(await readFile(join(dir, '项目进度.md'), 'utf8')).toBe(progress)
 })
 
 test.describe('触控画板', () => {

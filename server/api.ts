@@ -59,6 +59,15 @@ async function readMutation(req: IncomingMessage): Promise<Mutation> {
   if (m.action === 'projectInfo' && (m.mode === undefined || m.mode === 'goal' || m.mode === 'ongoing')
     && (m.goal === undefined || typeof m.goal === 'string') && (m.goal !== undefined || m.mode !== undefined)) return m
   if (m.action === 'projectProgress' && typeof m.message === 'string' && m.message.length <= 500) return m
+  if (m.action === 'projectTree' || m.action === 'importProjectTasks') {
+    if (m.progressVersion !== null && typeof m.progressVersion !== 'string') throw bad
+    if (m.action === 'projectTree') {
+      const kind: unknown = m.op?.kind
+      if (typeof kind !== 'string' || kind === 'import') throw bad
+    } else if (!Array.isArray(m.sources) || !m.sources.length
+      || m.sources.some(file => typeof file?.path !== 'string' || typeof file.version !== 'string')) throw bad
+    return m
+  }
   if (m.action === 'milestone' && typeof m.milestone?.name === 'string' && m.milestone.name.length <= 120
     && typeof m.milestone.date === 'string' && typeof m.milestone.done === 'boolean'
     && (m.record !== undefined
@@ -66,17 +75,15 @@ async function readMutation(req: IncomingMessage): Promise<Mutation> {
       : m.index === undefined ? !m.milestone.done : Number.isInteger(m.index) && m.index >= 0)) return m
   if (m.action === 'toggle' && Number.isInteger(m.line) && typeof m.done === 'boolean') return m
   if (m.action === 'deleteTask' && Number.isInteger(m.line) && m.line > 0) return m
-  if (m.action === 'editProjectTask' && Number.isInteger(m.line) && m.line > 0 && typeof m.title === 'string'
-    && (m.day === null || typeof m.day === 'string') && validState(m.state)) return m
   if (m.action === 'move' && Number.isInteger(m.line) && validState(m.state)) return m
   if (m.action === 'append' && typeof m.title === 'string' && (m.state === undefined || validState(m.state))
-    && (m.taskId === undefined || (typeof m.taskId === 'string' && /^[a-f0-9]{12}$/.test(m.taskId)))) return m
+    && (m.day === undefined || typeof m.day === 'string')) return m
   if (m.action === 'save' && typeof m.raw === 'string' && !m.raw.includes('\0')) return m
   throw bad
 }
 
 function appendTask(before: Note, line: string) {
-  const { raw, path } = before
+  const { raw } = before
   const eol = raw.includes('\r\n') ? '\r\n' : '\n'
   const next = before.kind === 'daily' ? appendDailyTodo(raw, line)
     : raw + (raw && !raw.endsWith('\n') ? eol : '') + line.replace(/\n/g, eol)
@@ -109,15 +116,12 @@ async function write(store: VaultStorage, m: Mutation, today: string) {
   const attachment = isProjectAttachment(m.path, folders.projects)
   if (attachment && m.action !== 'save') throw new StorageError(400, '项目附件不能作为任务或项目记录修改。')
   const managed = projectRecord(m.path, folder)
-  if (dir && (m.action === 'append' || m.action === 'milestone' || m.action === 'projectProgress' || m.action === 'projectStatus')) {
-    return writeProject(store, dir, m, today, folders)
-  }
-  if (m.action === 'editProjectTask') {
-    if (!folder || !managed) throw new StorageError(400, '请选择项目 TODO 中的任务。')
-    return writeProject(store, folder, m, today, folders)
-  }
-  if ((m.action === 'append' && managed) || (m.action === 'milestone' && m.record)) {
-    throw new StorageError(400, '请通过项目主页新建项目记录。')
+  if (m.action === 'projectTree' || m.action === 'importProjectTasks' || m.action === 'milestone'
+    || m.action === 'projectProgress' || m.action === 'projectStatus') {
+    if (dir) return writeProject(store, dir, m, today, folders)
+    if (m.action === 'projectTree' || m.action === 'importProjectTasks' || (m.action === 'milestone' && m.record)) {
+      throw new StorageError(400, '请选择有效的项目文件夹。')
+    }
   }
   const isTask = m.action === 'toggle' || m.action === 'move' || m.action === 'append' || m.action === 'deleteTask'
   return store.update(m.path, m.version, (original, owner) => validate(() => {
@@ -141,13 +145,14 @@ async function write(store: VaultStorage, m: Mutation, today: string) {
       if (m.action === 'projectProgress') return addProgress(original, m.message, today)
       return editMilestone(original, m.milestone, today, m.index)
     }
-    if (before.kind === 'projects' && isClosed(before.status)) throw new Error('项目已结束，请先恢复为进行中。')
+    if (before.kind === 'projects' || m.path.startsWith(folders.projects + '/')) {
+      throw new Error('请在项目详情中管理项目进度。')
+    }
     if (m.action === 'toggle') return toggleTask(original, m.line, m.done)
     if (m.action === 'move') return moveTask(original, m.line, m.state)
     if (m.action === 'deleteTask') return deleteTask(original, m.line)
-    if (m.day === null) throw new Error('请选择计划日期。')
     return appendTask(before, taskLine(m, today))
-  }), folder && (isTask || managed || attachment) ? folder + '/' + projectHome : undefined)
+  }), folder && (managed || attachment) ? folder + '/' + projectHome : undefined)
 }
 
 function checkProjectOpen(home: SourceFile) {

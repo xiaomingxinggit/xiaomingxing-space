@@ -40,7 +40,8 @@ it('项目附件 Markdown 可检索，嵌套位置和类型标记不会引入任
   expect(legacy.tasks).toHaveLength(1)
   const p = project(file, legacy)
   expect(p).not.toHaveProperty('files')
-  expect(p.tasks.map(t => t.file)).toEqual([legacy])
+  expect(p.total).toBe(0)
+  expect(p.legacy).not.toContain(file)
 })
 
 it('项目直接汇总独立里程碑和每天的历程，保留旧记录，无需单独的资料或历程文件列表', () => {
@@ -55,9 +56,9 @@ it('项目直接汇总独立里程碑和每天的历程，保留旧记录，无�
   const p = project(last, stage, a, old, b, done, log, doc)
   expect(p).not.toHaveProperty('files')
   expect(p).not.toHaveProperty('journals')
-  expect(p.todos).toHaveLength(3)
-  expect(p.tasks).toHaveLength(3)
-  expect(p.done).toBe(1)
+  expect(p.legacy).toEqual(expect.arrayContaining([a, old, b]))
+  expect(p.total).toBe(0)
+  expect(p.done).toBe(0)
   expect(p.milestones).toHaveLength(2)
   expect(p.nextMilestone).toMatchObject({ name: '初稿检查', date: '2027-02-03', done: false, file: stage })
   expect(p.milestones.find(m => m.done)).toMatchObject({ name: '确认预算', date: '' })

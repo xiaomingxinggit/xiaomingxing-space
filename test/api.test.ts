@@ -41,15 +41,16 @@ async function search(query: string) {
 it('从磁盘构建独立 SQLite 索引，写回任务后立刻入库并支持中文搜索', async () => {
   const snapshot = await (await get()).json()
   expect(snapshot).toMatchObject({ index: 'sqlite', displayName: '小陈', files: [] })
-  const input = { kind: 'projects', title: '摄影', body: '- [ ] 选照片' }
+  const input = { kind: 'notes', title: '摄影', body: '- [ ] 选照片' }
   const note = await (await post({ action: 'create', input }, snapshot.token)).json()
-  expect(await search('选照片')).toEqual(['03_Projects/摄影/项目主页.md'])
+  expect(await search('选照片')).toEqual(['02_Knowledge/摄影.md'])
   const filename = (await readdir(join(tmp, 'indexes'))).find(file => file.endsWith('.sqlite'))!
   const db = new DatabaseSync(join(tmp, 'indexes', filename), { readOnly: true })
   try {
     expect(db.prepare('SELECT title FROM notes').get()?.title).toBe('摄影')
     expect(db.prepare('SELECT done FROM tasks').get()?.done).toBe(0)
-    await post({ action: 'toggle', path: note.path, version: note.version, line: note.tasks[0].line, done: true }, snapshot.token)
+    const response = await post({ action: 'toggle', path: note.path, version: note.version, line: note.tasks[0].line, done: true }, snapshot.token)
+    expect(response.status).toBe(200)
     expect(db.prepare('SELECT done FROM tasks').get()?.done).toBe(1)
     await rename(join(root, note.path), join(root, '相机.md'))
     await get()
@@ -155,9 +156,8 @@ it('日记按年月存储，再次打开沿用原文，外部修改后旧版本�
   expect((await (await get()).json()).files[0].raw).toBe('外部更新')
 })
 
-it('项目中追加今日任务并勾选，只改对应标记', async () => {
-  await mkdir(join(root, '03_Projects'))
-  const path = '03_Projects/测试.md'
+it('在普通笔记中追加今日任务并勾选，只改对应标记', async () => {
+  const path = '测试.md'
   await writeFile(join(root, path), '# 测试\r\n')
   const { token, files, today } = await (await get()).json()
   const add = { action: 'append', path, version: files[0].version, title: '整理图片' }
@@ -183,20 +183,13 @@ it('看板按文件版本和行号移动，旧操作与非法状态不会覆盖�
   expect((await (await get()).json()).files[0].tasks[1].doing).toBe(true)
 })
 
-it('项目和今日日记支持直接建卡，卡片状态来自 Markdown', async () => {
-  const { token, today } = await (await get()).json()
+it('今日日记支持直接建卡，卡片状态来自 Markdown', async () => {
+  const { token } = await (await get()).json()
   const input = { kind: 'tasks', title: '准备', state: 'review' }
   expect((await post({ action: 'create', input }, token)).status).toBe(400)
   const task = await (await post({ action: 'create', input: { ...input, state: 'doing' } }, token)).json()
   expect(task.tasks[0].doing).toBe(true)
-  const project = await (await post({ action: 'create', input: { kind: 'projects', title: '直播' } }, token)).json()
-  const add = { action: 'append', path: project.path, version: project.version, title: '收音' }
-  expect((await post({ ...add, state: 'unknown' }, token)).status).toBe(400)
-  const note = await (await post({ ...add, state: 'done' }, token)).json()
-  expect(note.tasks[0]).toMatchObject({ label: '收音', done: true })
-  expect(note.path).toBe('03_Projects/直播/TODO/' + today + '.md')
-  expect(await readFile(join(root, note.path), 'utf8')).toContain('- [x] 收音')
-  expect(await readFile(join(root, project.path), 'utf8')).toBe(project.raw)
+  expect(await readFile(join(root, task.path), 'utf8')).toContain('- [ ] 准备 #看板/进行中')
 })
 
 it('项目同名时新建独立工程，不接管旧文件夹或单篇项目', async () => {
@@ -208,7 +201,10 @@ it('项目同名时新建独立工程，不接管旧文件夹或单篇项目', a
   expect(created.map(n => n.path).sort()).toEqual(['03_Projects/摄影 (3)/项目主页.md', '03_Projects/摄影 (4)/项目主页.md'])
   for (const n of created) {
     expect(n.raw).toContain('每周一张')
-    expect((await readdir(join(root, n.path, '..'))).sort()).toEqual(['TODO', '里程碑', '附件', '项目历程', '项目主页.md'].sort())
+    expect((await readdir(join(root, n.path, '..'))).sort()).toEqual(['项目进度.md', '里程碑', '附件', '项目历程', '项目主页.md'].sort())
+    const path = n.path.replace('项目主页.md', '项目进度.md')
+    expect(n.related).toMatchObject([{ path, kind: 'notes', tasks: [], version: expect.any(String) }])
+    expect(await readFile(join(root, path), 'utf8')).toBe(n.related[0].raw)
   }
   expect(await readdir(join(root, '03_Projects/摄影'))).toEqual([])
   expect(await readFile(join(root, '03_Projects/摄影 (2).md'), 'utf8')).toBe('原文件')
@@ -335,8 +331,8 @@ it('公共附件与项目附件写入各自目录，保留同名文件，拒绝�
   const paths = next.attachments.map(item => item.path)
   expect(paths.sort()).toEqual(['_Attachments/场景.jpg', '_Attachments/场景 (2).jpg', '03_Projects/摄影/附件/场景.jpg'].sort())
   for (const path of paths) expect(new Uint8Array(await readFile(join(root, path)))).toEqual(binary)
-  expect(next.files.length).toBe(1)
-  expect(Object.values(next.activity!).flat()).toEqual([home.path])
+  expect(next.files.map(f => f.path).sort()).toEqual([home.path, '03_Projects/摄影/项目进度.md'].sort())
+  expect(Object.values(next.activity!).flat().sort()).toEqual([home.path, '03_Projects/摄影/项目进度.md'].sort())
 })
 
 it.each(['sqlite', 'files'])('%s 下项目 Markdown 附件原样下载、可搜索，属性和清单不改变项目任务', async mode => {
@@ -441,8 +437,10 @@ it('持续运营的工程只记录目标，结束需写原因，恢复后保留�
   expect(edited.raw).toContain('mode: goal')
   expect(edited.raw).not.toContain('当前重点')
   expect((await post(edit, token)).status).toBe(409)
-  const task = await (await post({ action: 'append', version: edited.version, path, title: '写计划' }, token)).json()
-  expect(task.raw).toContain('## TODO\n- [ ] 写计划 📅 ' + today)
+  expect(home.related).toHaveLength(1)
+  const task = await (await post({ action: 'projectTree', version: edited.version, path,
+    progressVersion: home.related[0].version, op: { kind: 'add', fields: { title: '写计划' } } }, token)).json()
+  expect(task.raw).toContain('- [ ] 写计划')
   const stop = { action: 'projectStatus', version: edited.version, path, status: 'stopped' }
   for (const reason of ['', '  ', 23, '多行\n- [ ] 意外任务']) {
     expect((await post({ ...stop, reason }, token)).status).toBe(400)
@@ -503,22 +501,23 @@ it('按选中日期写日记，拒绝伪造日期，重复写入不覆盖或生�
   expect(await readdir(join(root, '01_Daily/2024/02'))).toEqual(['2024-02-29.md'])
 })
 
-it('旧文件夹项目首次新增 TODO 创建独立文件，旧主页任务、后续章节和换行保持原样', async () => {
+it('旧文件夹项目并发首次写入只创建一份进度，保留原主页的任务、后续章节和换行', async () => {
   const path = '03_Projects/手工/项目主页.md'
   await mkdir(join(root, '03_Projects/手工'), { recursive: true })
   const start = '\uFEFF---\r\ntype: project\r\nstatus: active\r\n---\r\n# 手工\r\n\r\n## 任务\r\n\r\n- [ ] 原任务\r\n'
   const end = '\r\n## 参考\r\n\r\n- [ ] 保留位置\r\n手写尾注'
   await writeFile(join(root, path), start + end)
-  const { token, files, today } = await (await get()).json()
-  const input = { action: 'append', path, version: files[0].version, title: '清点素材', state: 'doing' }
-  const res = await post(input, token)
-  expect(res.status).toBe(200)
-  const task = await res.json()
-  expect(task.path).toBe('03_Projects/手工/TODO/' + today + '.md')
-  expect(task.raw).toContain('## TODO\n- [ ] 清点素材 #看板/进行中 📅 ' + today)
+  const { token, files } = await (await get()).json()
+  const input = { action: 'projectTree', path, version: files[0].version, progressVersion: null,
+    op: { kind: 'add', fields: { title: '清点素材' } } }
+  const results = await Promise.all([post(input, token), post(input, token)])
+  expect(results.map(r => r.status).sort()).toEqual([200, 409])
+  const task = await results.find(r => r.ok)!.json()
+  expect(task.path).toBe('03_Projects/手工/项目进度.md')
+  expect(task.raw).toContain('- [ ] 清点素材')
   expect(await readFile(join(root, path), 'utf8')).toBe(start + end)
   await writeFile(join(root, path), start + end + '\r\n## 任务\r\n')
-  expect((await post(input, token)).status).toBe(409)
+  expect((await post({ ...input, progressVersion: task.version }, token)).status).toBe(409)
   expect(await readFile(join(root, task.path), 'utf8')).toBe(task.raw)
   expect(await readFile(join(root, path), 'utf8')).toBe(start + end + '\r\n## 任务\r\n')
 })
@@ -552,28 +551,29 @@ it('TODO 可指定计划日期并写入原日记，非法日期拒绝写入', as
   expect(saved.raw).toBe(daily.raw + '\n## TODO\n- [ ] 旅行 📅 2024-03-01\n')
 })
 
-it('另一窗口结束项目后不能再从旧 TODO 改动原资料或日记上的任务，恢复后可操作', async () => {
+it('普通任务接口拒绝项目主页、旧任务、进度文件、项目内日记、散篇项目以及已移走主页的项目', async () => {
   const dir = '03_Projects/摄影'
-  const path = dir + '/资料/2026-12-26.md'
-  const home = dir + '/项目主页.md'
+  await mkdir(join(root, dir, 'TODO'), { recursive: true })
+  await mkdir(join(root, dir, '资料'))
+  await mkdir(join(root, '03_Projects/遗留'))
   const original = '---\ntype: daily\n---\n- [ ] 检查相机\n'
-  await mkdir(join(root, dir, '资料'), { recursive: true })
-  await writeFile(join(root, home), '---\nstatus: active\n---\n# 摄影\n- [ ] 初稿')
-  await writeFile(join(root, path), original)
-  const { files, token }: Snapshot = await (await get()).json()
-  const target = { path, version: files.find(f => f.path === path)!.version }
-  const close = { action: 'projectStatus', path: home, version: files.find(f => f.path === home)!.version, status: 'stopped', reason: '暂停计划' }
-  const stopped = await (await post(close, token)).json()
-  for (const op of [{ action: 'toggle', line: 4, done: true }, { action: 'move', line: 4, state: 'doing' }, { action: 'append', title: '交稿' }, { action: 'deleteTask', line: 4 }]) {
-    const res = await post({ ...target, ...op }, token)
-    expect(res.ok).toBe(false)
-    expect(await res.text()).toContain('项目已结束')
-    expect(await readFile(join(root, path), 'utf8')).toBe(original)
+  for (const path of ['项目主页.md', '项目进度.md', 'TODO/2026-12-26.md', '资料/2026-12-26.md']) {
+    await writeFile(join(root, dir, path), original)
   }
-  expect((await post({ action: 'toggle', path: home, version: stopped.version, line: 5, done: true }, token)).ok).toBe(false)
-  expect((await post({ ...close, version: stopped.version, status: 'active', reason: '' }, token)).ok).toBe(true)
-  expect((await post({ ...target, action: 'toggle', line: 4, done: true }, token)).ok).toBe(true)
-  expect(await readFile(join(root, path), 'utf8')).toBe(original.replace('[ ]', '[x]'))
+  await writeFile(join(root, '03_Projects/遗留/手稿.md'), original)
+  await writeFile(join(root, '03_Projects/单篇.md'), '# 项目\n- [ ] 旧任务')
+  await writeFile(join(root, '移出的主页.md'), '---\ntype: project\n---\n- [ ] 旧任务')
+  const { files, token }: Snapshot = await (await get()).json()
+  expect(files).toHaveLength(7)
+  for (const { path, version, raw, tasks } of files) {
+    const line = tasks[0].line
+    for (const op of [{ action: 'toggle', line, done: true }, { action: 'move', line, state: 'doing' },
+      { action: 'append', title: '交稿' }, { action: 'deleteTask', line }]) {
+      expect((await post({ path, version, ...op }, token)).status).toBe(400)
+    }
+    expect(await readFile(join(root, path), 'utf8')).toBe(raw)
+  }
+  expect(await readdir(join(root, dir, 'TODO'))).toEqual(['2026-12-26.md'])
 })
 
 it('概览支持只改一项，未选中的自定义属性、多行重点、手写章节保持字节一致', async () => {
@@ -698,131 +698,220 @@ it('项目资料中的 daily 不会接收普通任务，已存在的旧任务仍
   expect(await readFile(join(root, old), 'utf8')).toBe('\uFEFF- [ ] 同名\r\n正文')
 })
 
-it('项目任务按计划日分文件并发追加，未排期独立，同名项目隔离，关闭后只读', async () => {
-  const { token }: Snapshot = await (await get()).json()
-  const create = async () => (await post({ action: 'create', input: { kind: 'projects', title: '城市' } }, token)).json()
-  const home = await create()
-  const other = await create()
-  const base = '03_Projects/城市/TODO/'
-  const path = base + '2026-12-27.md'
-  expect(await readdir(join(root, base))).toEqual([])
-  const add = (title: string, day: string | null) => post({ action: 'append', path: home.path, version: home.version, title, day }, token)
-  const actions = await Promise.all([add('明天', '2026-12-27'), add('待定', null), add('今天', '2026-12-26'), add('也在明天', '2026-12-27')])
-  expect(actions.every(r => r.ok)).toBe(true)
-  expect(await Promise.all(actions.map(async r => (await r.json()).path))).toEqual([path, base + '未排期.md', base + '2026-12-26.md', path])
-  const raw = await readFile(join(root, path), 'utf8')
-  expect(raw.match(/^## TODO$/gm)).toHaveLength(1)
-  expect(raw).toContain('也在明天')
-  expect(raw).not.toContain('今天')
-  expect(await readFile(join(root, base, '未排期.md'), 'utf8')).not.toContain('📅')
+async function projectWithProgress(raw = '# 项目进度\n\n- [ ] 初稿\n') {
+  const dir = '03_Projects/城市'
+  const path = dir + '/项目主页.md'
+  const progressPath = dir + '/项目进度.md'
+  await mkdir(join(root, dir), { recursive: true })
+  await writeFile(join(root, path), '---\nstatus: active\n---\n# 城市\n')
+  await writeFile(join(root, progressPath), raw)
+  const { files, token }: Snapshot = await (await get()).json()
+  const home = files.find(f => f.path === path)!
+  const progress = files.find(f => f.path === progressPath)!
+  const input = { action: 'projectTree', path, version: home.version, progressVersion: progress.version,
+    op: { kind: 'add', fields: { title: '走访' } } }
+  return { input, home, progress, token }
+}
+
+it('进度覆盖前先备份，按最新版本操作同一份 Markdown，索引立即可查且同名项目隔离', async () => {
+  const { input, home, progress, token } = await projectWithProgress('\uFEFF# 项目进度\r\n\r\n手写说明\r\n- [ ] 初稿\r\n')
+  const other = await (await post({ action: 'create', input: { kind: 'projects', title: '城市' } }, token)).json()
+  const results = await Promise.all([post(input, token), post(input, token)])
+  expect(results.map(r => r.status).sort()).toEqual([200, 409])
+  const first = await results.find(r => r.ok)!.json()
+  expect(first.path).toBe(progress.path)
+  expect(first.raw).toContain(progress.raw + '- [ ] 走访\r\n')
+  expect(first.version).not.toBe(progress.version)
+  expect(await search('走访')).toEqual([progress.path])
+  const backups = await readdir(join(tmp, 'backup'))
+  expect(backups).toHaveLength(1)
+  expect(await readFile(join(tmp, 'backup', backups[0], progress.path), 'utf8')).toBe(progress.raw)
+  const toggle = { ...input, progressVersion: first.version, op: { kind: 'toggle', line: 5, done: true } }
+  const saved = await (await post(toggle, token)).json()
+  expect(saved.raw).toBe(progress.raw + '- [x] 走访\r\n')
+  expect(await readFile(join(root, progress.path), 'utf8')).toBe(saved.raw)
   expect(await readFile(join(root, home.path), 'utf8')).toBe(home.raw)
-  expect(await readdir(join(root, other.path, '../TODO'))).toEqual([])
-  expect((await readdir(join(root, base))).sort()).toEqual(['2026-12-26.md', '2026-12-27.md', '未排期.md'])
-  expect(await readdir(root)).toEqual(['03_Projects'])
-  expect(await search('也在明天')).toEqual([path])
-  const next: Snapshot = await (await get()).json()
-  const todo = next.files.find(f => f.path === path)!
-  expect(todo.tasks).toHaveLength(2)
-  expect(next.files.flatMap(f => f.tasks).find(t => t.label === '待定')?.date).toBeUndefined()
-  const closed = await (await post({ action: 'projectStatus', path: home.path, version: home.version, status: 'completed', reason: '交付' }, token)).json()
-  expect((await add('过期', null)).status).toBe(409)
-  expect((await post({ action: 'append', path: home.path, version: closed.version, title: '关闭后' }, token)).ok).toBe(false)
-  expect((await post({ action: 'move', path, line: todo.tasks[0].line, version: todo.version, state: 'done' }, token)).ok).toBe(false)
-  expect((await post({ action: 'save', path, version: todo.version, raw: '# TODO\n' }, token)).ok).toBe(false)
-  expect(await readFile(join(root, path), 'utf8')).toBe(raw)
-  const reopened = await post({ action: 'projectStatus', path: home.path, version: closed.version, status: 'active' }, token)
-  expect(reopened.ok).toBe(true)
-  expect((await post({ action: 'save', path, version: todo.version, raw: raw + '\n注释\n' }, token)).ok).toBe(true)
+  expect(await readFile(join(root, other.path, '../项目进度.md'), 'utf8')).not.toContain('走访')
+  await writeFile(join(root, progress.path), '外部编辑')
+  expect((await post({ ...input, progressVersion: saved.version }, token)).status).toBe(409)
+  expect(await readFile(join(root, progress.path), 'utf8')).toBe('外部编辑')
+  await rm(join(root, progress.path))
+  expect((await post({ ...input, progressVersion: saved.version }, token)).status).toBe(409)
+  expect(await readdir(join(root, home.path, '..'))).toEqual(['项目主页.md'])
 })
 
-it('兼容旧 TODO 但新任务只写日期文件，保留换行和注释，重复 TODO 区块拒绝追加', async () => {
+it.each(['completed', 'stopped'])('项目 %s 后进度只读，恢复后可继续修改', async status => {
+  const { input, home, progress, token } = await projectWithProgress()
+  const close = { action: 'projectStatus', path: home.path, version: home.version, status, reason: '交付' }
+  const closed = await (await post(close, token)).json()
+  expect((await post(input, token)).status).toBe(409)
+  expect((await post({ ...input, version: closed.version }, token)).status).toBe(403)
+  expect((await post({ action: 'save', path: progress.path, version: progress.version, raw: '修改' }, token)).ok).toBe(false)
+  expect(await readFile(join(root, progress.path), 'utf8')).toBe(progress.raw)
+  const reopened = await (await post({ ...close, version: closed.version, status: 'active' }, token)).json()
+  expect((await post({ ...input, version: reopened.version }, token)).ok).toBe(true)
+})
+
+it('项目主页或进度文件只读、进度是硬链接或项目主页移走时禁止改写', async () => {
+  const { input, home, progress, token } = await projectWithProgress()
+  const file = join(root, progress.path)
+  for (const path of [home.path, progress.path]) {
+    await chmod(join(root, path), 0o444)
+    try {
+      expect((await post(input, token)).status).toBe(403)
+    } finally {
+      await chmod(join(root, path), 0o644)
+    }
+  }
+  const hardLink = join(tmp, '外部副本.md')
+  await link(file, hardLink)
+  expect((await post(input, token)).status).toBe(403)
+  await rm(hardLink)
+  await rename(join(root, home.path), join(root, '移走.md'))
+  expect((await post(input, token)).status).toBe(409)
+  expect((await post({ action: 'save', path: progress.path, version: progress.version, raw: '修改' }, token)).ok).toBe(false)
+  expect(await readFile(file, 'utf8')).toBe(progress.raw)
+})
+
+it('进度只接受标准项目主页、明确的版本和有效操作，不写入日记或其他路径', async () => {
+  const { input, home, progress, token } = await projectWithProgress()
+  for (const path of [progress.path, '03_Projects/单篇.md', '03_Projects/城市/资料/项目主页.md', '普通/项目主页.md']) {
+    if (path !== progress.path) {
+      await mkdir(join(root, path, '..'), { recursive: true })
+      await writeFile(join(root, path), home.raw)
+    }
+    const version = path === progress.path ? progress.version : home.version
+    expect((await post({ ...input, path, version, progressVersion: null }, token)).status).toBe(400)
+  }
+  for (const op of [null, undefined, { kind: 'bogus' }, { kind: 'add', fields: { title: '标题\n- [x] 意外任务' } }]) {
+    expect((await post({ ...input, op }, token)).status).toBe(400)
+  }
+  for (const progressVersion of [42, undefined]) {
+    expect((await post({ ...input, progressVersion }, token)).status).toBe(400)
+  }
+  expect(await readFile(join(root, progress.path), 'utf8')).toBe(progress.raw)
+  expect(await readdir(join(root, '普通'))).toEqual(['项目主页.md'])
+  expect(await readdir(root)).not.toContain('01_Daily')
+})
+
+it('旧 TODO 保留日期和原文，只能显式导入进度，旧改期接口不可用', async () => {
   const dir = '03_Projects/样片'
   const path = dir + '/TODO/TODO.md'
   await mkdir(join(root, dir, 'TODO'), { recursive: true })
-  const raw = '\uFEFF# TODO\r\n\r\n## 2026-12-28\r\n- [ ] 现场\r\n- [ ] 调整 📅 2026-12-30\r\n\r\n## 备注\r\n原文'
+  const raw = '\uFEFF# TODO\r\n\r\n## 2026-12-28\r\n- [ ] 现场 ^space-012345abcdef\r\n- [x] 调整 📅 2026-12-30\r\n\r\n## 备注\r\n原文'
   await writeFile(join(root, path), raw)
   await writeFile(join(root, dir, '项目主页.md'), '# 样片')
   const { files, token }: Snapshot = await (await get()).json()
   const todo = files.find(f => f.path === path)!
   expect(todo.tasks.map(t => t.date)).toEqual(['2026-12-28', '2026-12-30'])
   const home = files.find(f => f.path.endsWith('/项目主页.md'))!
-  const input = { action: 'append', path: home.path, version: home.version, title: '新内容', day: '2026-12-28' }
-  const current = join(root, dir, 'TODO/2026-12-28.md')
-  const daily = raw.replace('## 2026-12-28', '## TODO')
-  await writeFile(current, daily)
-  expect((await post(input, token)).ok).toBe(true)
-  const result = await readFile(current, 'utf8')
-  expect(result).toContain('2026-12-30\r\n- [ ] 新内容 📅 2026-12-28')
-  expect(result.endsWith('\r\n\r\n## 备注\r\n原文')).toBe(true)
-  expect(result.startsWith('\uFEFF# TODO')).toBe(true)
-  const duplicate = daily + '\r\n## TODO\r\n'
-  await writeFile(current, duplicate)
-  expect((await post(input, token)).status).toBe(400)
-  expect(await readFile(current, 'utf8')).toBe(duplicate)
+  expect(await readdir(join(root, dir))).not.toContain('项目进度.md')
+  const old = { action: 'editProjectTask', path, version: todo.version, line: 4, title: '修改', day: null, state: 'doing' }
+  expect((await post(old, token)).status).toBe(400)
+  const input = { action: 'importProjectTasks', path: home.path, version: home.version, progressVersion: null,
+    sources: [{ path, version: todo.version }] }
+  const forged = { ...input, action: 'projectTree', op: { kind: 'import', items: [{ title: '伪造任务', done: true }] } }
+  expect((await post(forged, token)).status).toBe(400)
+  const saved = await (await post(input, token)).json()
+  expect(saved.path).toBe(dir + '/项目进度.md')
+  expect(saved.raw).toContain('- [ ] 现场 📅 2026-12-28')
+  expect(saved.raw).toContain('- [x] 调整 📅 2026-12-30')
   expect(await readFile(join(root, path), 'utf8')).toBe(raw)
+  expect(await readdir(join(root, dir, 'TODO'))).toEqual(['TODO.md'])
 })
 
-it('并发创建同名任务时分别保存独立的块标识，拒绝重用或嵌入换行', async () => {
-  const { token } = await (await get()).json()
-  const home = await (await post({ action: 'create', input: { kind: 'projects', title: '交付' } }, token)).json()
-  const input = { action: 'append', path: home.path, version: home.version, title: '同一个名字', day: null }
-  const add = (taskId: string) => post({ ...input, taskId }, token)
-  const ids = ['a11111111111', 'b22222222222']
-  const results = await Promise.all(ids.map(add))
-  expect(results.every(result => result.ok)).toBe(true)
-  const file = await results[1].json()
-  const before = await readFile(join(root, file.path), 'utf8')
-  for (const id of ids) expect(before).toContain('^space-' + id)
-  expect((await add(ids[0])).ok).toBe(false)
-  expect((await add('a1\n注入')).ok).toBe(false)
-  expect(await readFile(join(root, file.path), 'utf8')).toBe(before)
-})
-
-it('项目任务改期、取消排期保留块标识，跨段移动保留同段任务和正文，拒绝过期副本', async () => {
-  const { token } = await (await get()).json()
-  const home = await (await post({ action: 'create', input: { kind: 'projects', title: '校对' } }, token)).json()
-  const append = { action: 'append', path: home.path, version: home.version, day: '2026-12-26' }
-  await post({ ...append, title: '甲' }, token)
-  const todo = await (await post({ ...append, title: '乙', state: 'doing' }, token)).json()
-  const block = todo.raw.split('\n').find((line: string) => line.includes('乙')).split('^').at(-1)
-  const change = { action: 'editProjectTask', path: todo.path, version: todo.version, line: todo.tasks[1].line, title: '乙改', day: '2026-12-27', state: 'doing' }
-  const response = await post(change, token)
-  expect(response.status).toBe(200)
-  const edited = await response.json()
-  expect(edited.tasks).toHaveLength(1)
-  expect(edited.path).toBe('03_Projects/校对/TODO/2026-12-27.md')
-  expect(edited.raw).toContain('## TODO\n- [ ] 乙改 #看板/进行中 📅 2026-12-27 ^' + block)
-  expect(edited.related[0].path).toBe(todo.path)
-  expect(edited.related[0].raw).toContain('## TODO\n- [ ] 甲')
-  expect(await readFile(join(root, todo.path), 'utf8')).toBe(edited.related[0].raw)
-  expect(await search('乙改')).toEqual([edited.path])
-  expect((await post(change, token)).status).toBe(409)
-  const after = await (await post({ ...change, path: edited.path, line: edited.tasks[0].line, version: edited.version, day: null }, token)).json()
-  expect(after.path).toBe('03_Projects/校对/TODO/未排期.md')
-  expect(after.raw).toContain('## TODO\n- [ ] 乙改 #看板/进行中 ^' + block)
-  expect(after.tasks[0].date).toBeUndefined()
-  expect(await search('乙改')).toEqual([after.path])
-  expect(await readFile(join(root, edited.path), 'utf8')).not.toContain(block)
-  expect((await post({ ...change, path: home.path, version: home.version }, token)).ok).toBe(false)
-  expect(await readFile(join(root, home.path), 'utf8')).toBe(home.raw)
-})
-
-it('项目任务改期时遇到子项、只读或被移走的主页会拒绝覆盖原文', async () => {
-  const dir = '03_Projects/测试'
-  const path = dir + '/TODO/TODO.md'
+async function legacyProject() {
+  const dir = '03_Projects/旅行'
+  const path = dir + '/项目主页.md'
+  const todo = dir + '/TODO/2027-01-23.md'
   await mkdir(join(root, dir, 'TODO'), { recursive: true })
-  const raw = '\uFEFF# TODO\r\n\r\n## 2026-12-28\r\n- [ ] 一项 ^space-012345abcdef\r\n  - [ ] 一项的子任务\r\n\r\n## 内容\r\n手写'
-  await writeFile(join(root, path), raw)
-  await writeFile(join(root, dir, '项目主页.md'), '# 测试')
+  await writeFile(join(root, path), '# 旅行\n- [ ] 预算\n')
+  await writeFile(join(root, todo), '- [ ] 行程\n  - [x] 查地图\n  - [ ] 订票\n')
+  await writeFile(join(root, dir, 'TODO/未排期.md'), '留空')
+  await writeFile(join(root, dir, 'TODO/资料.md'), '- [ ] 不应导入')
   const { files, token }: Snapshot = await (await get()).json()
-  const todo = files.find(f => f.path === path)!
-  const edit = { action: 'editProjectTask', path, version: todo.version, line: 4, title: '调整', day: null, state: 'todo' }
-  expect((await post(edit, token)).status).toBe(400)
-  expect((await post({ ...edit, line: 5 }, token)).status).toBe(400)
-  await rename(join(root, dir, '项目主页.md'), join(root, '旧主页.md'))
-  expect((await post({ ...edit, day: '2026-12-28' }, token)).ok).toBe(false)
-  expect((await post({ action: 'toggle', path, version: todo.version, line: 4, done: true }, token)).ok).toBe(false)
+  const sources = [path, todo].map(path => ({ path, version: files.find(f => f.path === path)!.version }))
+  const input = { action: 'importProjectTasks', path, version: sources[0].version, progressVersion: null, sources }
+  return { input, token, dir, todo }
+}
+
+it('导入读取当前项目主页和只读历史任务的原件，不采纳请求内自填的任务', async () => {
+  const { input, token, dir, todo } = await legacyProject()
+  const source = join(root, todo)
+  const raw = await readFile(source, 'utf8')
+  await chmod(source, 0o444)
+  try {
+    const res = await post({ ...input, items: [{ title: '伪造任务', done: true }] }, token)
+    expect(res.status).toBe(200)
+    const progress = await res.json()
+    expect(progress.path).toBe(dir + '/项目进度.md')
+    expect(progress.raw).toContain('- [ ] 预算')
+    expect(progress.raw).toContain('- [ ] 行程 📅 2027-01-23\n  - [x] 查地图 📅 2027-01-23\n  - [ ] 订票 📅 2027-01-23')
+    expect(progress.raw).not.toMatch(/伪造任务|不应导入/)
+    expect(await readFile(source, 'utf8')).toBe(raw)
+    expect((await post(input, token)).status).toBe(409)
+    expect((await post({ ...input, progressVersion: progress.version }, token)).status).toBe(400)
+  } finally {
+    await chmod(source, 0o644)
+  }
+})
+
+it('导入前旧任务改动、移走或出现新任务均需刷新，不创建进度或补建旧目录', async () => {
+  const { input, token, dir, todo } = await legacyProject()
+  const file = join(root, todo)
+  const raw = await readFile(file, 'utf8')
+  await writeFile(file, '- [ ] 外部更新')
+  expect((await post(input, token)).status).toBe(409)
+  await writeFile(file, raw)
+  await writeFile(join(root, dir, 'TODO/未排期.md'), '- [ ] 新事项')
+  expect((await post(input, token)).status).toBe(409)
+  await rename(join(root, dir, 'TODO'), join(root, '已移走'))
+  expect((await post(input, token)).status).toBe(409)
+  expect(await readdir(join(root, dir))).toEqual(['项目主页.md'])
+})
+
+it('只有主页任务时可导入已有空进度文件，保留手写说明，主页和进度均受版本保护', async () => {
+  const { input, token, dir } = await legacyProject()
+  await rename(join(root, dir, 'TODO'), join(root, '已移走'))
+  const path = dir + '/项目进度.md'
+  const raw = '# 项目进度\n\n手写说明\n'
+  await writeFile(join(root, path), raw)
+  const { files }: Snapshot = await (await get()).json()
+  const progressVersion = files.find(f => f.path === path)!.version
+  const request = { ...input, progressVersion, sources: [input.sources[0]] }
+  expect((await post({ ...request, progressVersion: null }, token)).status).toBe(409)
+  expect((await post({ ...request, version: '旧版' }, token)).status).toBe(409)
   expect(await readFile(join(root, path), 'utf8')).toBe(raw)
+  const res = await post(request, token)
+  expect(res.status).toBe(200)
+  expect((await res.json()).raw).toBe(raw + '- [ ] 预算\n')
+  expect(await readdir(join(root, dir))).not.toContain('TODO')
+})
+
+it('导入拒绝缺漏来源、重复来源、非标准路径及其他项目的记录', async () => {
+  const { input, token, dir } = await legacyProject()
+  const [home, task] = input.sources
+  for (const sources of [[home], [task]]) {
+    expect((await post({ ...input, sources }, token)).status).toBe(409)
+  }
+  for (const sources of [null, undefined, [], [null], [home, { path: task.path }], [home, task, task]]) {
+    expect((await post({ ...input, sources }, token)).status).toBe(400)
+  }
+  for (const path of ['03_Projects/同名/TODO/2027-01-23.md', dir + '/TODO/../项目主页.md',
+    dir + '/TODO/资料.md', dir + '/里程碑/发布.md', dir + '/附件/TODO.md', dir + '/项目进度.md']) {
+    expect((await post({ ...input, sources: [home, { ...task, path }] }, token)).status).toBe(400)
+  }
+  expect(await readdir(join(root, dir))).not.toContain('项目进度.md')
+})
+
+it('历史目录为联接时不读取或导入库外任务', async () => {
+  const { input, token, dir } = await legacyProject()
+  const folder = join(root, dir, 'TODO')
+  const outside = join(tmp, '已移走')
+  await rename(folder, outside)
+  await symlink(outside, folder, 'junction')
+  expect((await post(input, token)).status).toBe(403)
+  expect(await readdir(join(root, dir))).not.toContain('项目进度.md')
 })
 
 it('里程碑一项一份，重名不覆盖，改名改期保留正文和位置，状态变化和进展写入当天历程', async () => {
@@ -857,49 +946,4 @@ it('里程碑一项一份，重名不覆盖，改名改期保留正文和位置�
   for (const text of ['达成里程碑 · 正式发布', '恢复里程碑 · 发布', '进展 · 安排复测', '进展 · 第二轮']) expect(events).toContain(text)
   expect(await readFile(join(root, home.path), 'utf8')).toBe(home.raw)
   expect(await readdir(join(root, base, '项目历程'))).toEqual([today + '.md'])
-})
-
-it('跨日改期先保护两边原文，目标冲突、重复块号、目录链接或源任务有子项时均不丢数据', async () => {
-  const { token } = await (await get()).json()
-  const home = await (await post({ action: 'create', input: { kind: 'projects', title: '计划' } }, token)).json()
-  const source = await (await post({ action: 'append', path: home.path, version: home.version, day: null, title: '收尾' }, token)).json()
-  const update = { action: 'editProjectTask', path: source.path, version: source.version, line: source.tasks[0].line, title: '调期', day: '2027-01-10', state: 'doing' }
-  const dest = join(root, '03_Projects/计划/TODO/2027-01-10.md')
-  for (const content of [source.raw, '## TODO\n## TODO\n', '---\n未结束']) {
-    await writeFile(dest, content)
-    expect((await post(update, token)).ok).toBe(false)
-    expect(await readFile(dest, 'utf8')).toBe(content)
-    expect(await readFile(join(root, source.path), 'utf8')).toBe(source.raw)
-  }
-  await rm(dest)
-  await link(join(root, home.path), dest)
-  expect((await post(update, token)).ok).toBe(false)
-  await rm(dest)
-  const extended = source.raw + '  - [ ] 子任务\n'
-  await writeFile(join(root, source.path), extended)
-  const next: Snapshot = await (await get()).json()
-  const version = next.files.find(f => f.path === source.path)!.version
-  expect((await post({ ...update, version }, token)).ok).toBe(false)
-  expect(await readFile(join(root, source.path), 'utf8')).toBe(extended)
-  expect(await readdir(join(root, '03_Projects/计划/TODO'))).toEqual(['未排期.md'])
-})
-
-it('项目改期允许目标文件引用原来的任务，代码块、链接和较长块号都不算重复定义', async () => {
-  const { token } = await (await get()).json()
-  const home = await (await post({ action: 'create', input: { kind: 'projects', title: '引用' } }, token)).json()
-  const taskId = '1234567890ab'
-  const source = await (await post({ action: 'append', path: home.path, version: home.version, taskId, day: '2027-01-03', title: '选片' }, token)).json()
-  const update = { action: 'editProjectTask', path: source.path, version: source.version, line: source.tasks[0].line, title: '选片', day: '2027-01-04', state: 'doing' }
-  const dest = join(root, '03_Projects/引用/TODO/2027-01-04.md')
-  const block = '^space-' + taskId
-  const reference = '# 新安排\n参考 [[2027-01-03#' + block + ']]\n~~~markdown\n- [ ] 示例 ' + block + '\n~~~\n计划 ' + block + '01\n'
-  for (const duplicate of ['段落 ' + block, block]) {
-    await writeFile(dest, reference + duplicate)
-    expect((await post(update, token)).status).toBe(409)
-    expect(await readFile(dest, 'utf8')).toBe(reference + duplicate)
-  }
-  await writeFile(dest, reference)
-  expect((await post(update, token)).status).toBe(200)
-  expect(await readFile(dest, 'utf8')).toBe(reference + '\n## TODO\n- [ ] 选片 #看板/进行中 📅 2027-01-04 ' + block + '\n')
-  expect(await readFile(join(root, source.path), 'utf8')).not.toContain(block)
 })

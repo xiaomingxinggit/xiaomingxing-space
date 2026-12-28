@@ -7,7 +7,6 @@ import { tools } from './apps/registry'
 import { Attachments } from './Attachments'
 import { Projects } from './Projects'
 import { Board } from './Board'
-import { EditTask } from './TaskEditor'
 import { CreateDialog, DeleteTaskDialog, FileSheet, Search } from './Dialogs'
 import { Icon } from './Icon'
 import { Splash } from './Splash'
@@ -17,35 +16,29 @@ import { dailyPath, entryDate } from '../shared/daily'
 import { Inbox, Home, IconButton, OpenVault } from './Views'
 import mark from './assets/space.svg'
 import { useVault, useUnsaved } from './useVault'
-import { appearance, columns, createKinds, createLabels, pages, type Actions, type CreateKind, type Item, type Page, type Period, type TaskDefaults } from './workspace'
+import {
+  appearance, columns, createKinds, createLabels, pages, parseRoute, routeHash,
+  type Actions, type CreateKind, type Item, type Page, type Period, type TaskDefaults, type WorkspaceRoute,
+} from './workspace'
 
 const ProjectCanvas = lazy(() => import('./canvas/ProjectCanvas'))
-
-function canvasRoute() {
-  return typeof window !== 'undefined' && new URLSearchParams(location.hash.split('?')[1]).get('view') === 'canvas'
-}
 
 type Panel = { type: 'search' } | { type: 'create'; kind: CreateKind; defaults?: TaskDefaults }
   | { type: 'file'; file: Note; edit: boolean }
   | { type: 'deleteTask'; item: Item }
-  | { type: 'editTask'; item: Item; project: string; afterEdit: (day: string) => void }
 
-function currentPage(): Page {
-  const key = typeof window === 'undefined' ? '' : window.location.hash.slice(1).split('?')[0]
-  if (key === 'board') return 'tasks'
-  return Object.hasOwn(pages, key) ? key as Page : 'home'
+function currentRoute() {
+  return parseRoute(typeof window === 'undefined' ? '' : window.location.hash)
 }
 
-function currentProject() {
-  if (typeof window === 'undefined') return ''
-  return new URLSearchParams(window.location.hash.split('?')[1]).get('project') ?? ''
+function replaceHash(route: WorkspaceRoute) {
+  window.history.replaceState(null, '', location.pathname + location.search + routeHash(route))
 }
 
 export default function App() {
   const { vault, write, upload, refresh, pending, busy, offline, error, notice, notify, clearError } = useVault()
-  const [page, setPage] = useState<Page>(currentPage)
-  const [project, setProject] = useState(currentProject)
-  const [canvas, setCanvas] = useState(canvasRoute)
+  const [route, setRoute] = useState(currentRoute)
+  const { page, project, canvas } = route
   const canLeaveCanvas = useRef<() => boolean>(null)
   const inCanvas = canvas && page === 'projects' && !!project && !!vault
   const [todayRequest, setTodayRequest] = useState(0)
@@ -90,16 +83,13 @@ export default function App() {
     settle()
     if (next !== 'daily') setTodayRequest(0)
     setPeriod(filter)
-    setPage(next)
     replaceRoute(next, target)
     window.scrollTo(0, 0)
   }
-  function replaceRoute(next: Page, target: string, showCanvas = false) {
-    setProject(target)
-    setCanvas(showCanvas)
-    const hash = next === 'home' ? '' : next === 'tasks' ? '#board' : '#' + next
-    const params = target ? '?' + new URLSearchParams({ project: target, ...(showCanvas ? { view: 'canvas' } : {}) }) : ''
-    window.history.replaceState(null, '', location.pathname + location.search + hash + params)
+  function replaceRoute(page: Page, target: string, canvas = false) {
+    const next = { page, project: page === 'projects' ? target : '', canvas }
+    setRoute(next)
+    replaceHash(next)
   }
   function open(file: Note, edit = false) {
     settle()
@@ -152,8 +142,7 @@ export default function App() {
     if (kind === 'memo' || kind === 'tasks') {
       close()
       if (kind === 'tasks' && !timeline.has(file.path)) void refresh()
-      notify(kind === 'memo' ? '已保存至 ' + file.path
-        : file.kind === 'daily' ? '已添加到今日日记' : '已添加到 ' + file.title)
+      notify(kind === 'memo' ? '已保存至 ' + file.path : '已添加到今日日记')
     } else open(file)
   }
   async function move({ file, task }: Item, state: TaskState) {
@@ -179,6 +168,9 @@ export default function App() {
     document.title = (inCanvas ? '项目画板' : pages[page]) + ' · Xiaomingxing Space'
   }, [page, inCanvas])
   useEffect(() => {
+    if (route.legacy) replaceHash(route)
+  }, [route])
+  useEffect(() => {
     const readRoute = (event: HashChangeEvent) => {
       // 同一页内的地址跳转不会触发 beforeunload。
       if (canLeaveCanvas.current && !canLeaveCanvas.current()) {
@@ -186,9 +178,7 @@ export default function App() {
         return
       }
       setPeriod('全部任务')
-      setPage(currentPage())
-      setProject(currentProject())
-      setCanvas(canvasRoute())
+      setRoute(currentRoute())
     }
     window.addEventListener('hashchange', readRoute)
     return () => window.removeEventListener('hashchange', readRoute)
@@ -215,7 +205,6 @@ export default function App() {
 
   const dialogProps = { busy, close, actions, write, error }
   const sheet = panel?.type === 'file' ? panel.file : undefined
-  const taskProject = panel?.type === 'editTask' ? projects.find(p => p.home.path === panel.project) : undefined
   const canvasProject = inCanvas ? projects.find(p => p.home.path === project) : undefined
   const folder = sheet && vault && containingProjectFolder(sheet.path, vault.folders.projects)
   const managed = sheet && projectRecord(sheet.path, folder)
@@ -293,14 +282,12 @@ export default function App() {
             : vault ? page === 'home'
             ? <Home {...{ vault, actions, tasks, projects }} />
             : page === 'tasks'
-            ? <Board {...{ vault, actions, tasks, projects, move, project }}
-              edit={(item, afterEdit) => { settle(); setPanel({ type: 'editTask', item, project, afterEdit }) }}
-              remove={item => { settle(); setPanel({ type: 'deleteTask', item }) }}
-              setProject={path => { setPeriod('全部任务'); replaceRoute('tasks', path) }} initialPeriod={period} />
+            ? <Board {...{ actions, tasks, move }} today={vault.today} initialPeriod={period}
+              remove={item => { settle(); setPanel({ type: 'deleteTask', item }) }} />
             : page === 'projects'
             ? <Projects {...{ vault, actions, projects, write, upload, error, busy }} path={project}
               openCanvas={() => { settle(); replaceRoute('projects', project, true); window.scrollTo(0, 0) }}
-              enter={path => go('projects', undefined, path)} board={path => go('tasks', '全部任务', path)} />
+              enter={path => go('projects', undefined, path)} />
             : page === 'attachments'
             ? <Attachments {...{ vault, projects, upload, disabled }} />
             : page === 'vault'
@@ -314,10 +301,7 @@ export default function App() {
     </div>
     {panel?.type === 'search' && <Search recent={recent} open={open} close={close} />}
     {panel?.type === 'create' && vault && <CreateDialog {...dialogProps} kind={panel.kind} vault={vault}
-      projects={projects}
       draft={draft} defaults={panel.defaults} setDraft={setDraft} onSaved={file => created(file, panel.kind)} />}
-    {panel?.type === 'editTask' && vault && <EditTask {...dialogProps} entry={panel.item} today={vault.today} project={taskProject}
-      locked={disabled || !taskProject || taskProject.closed || taskProject.home.readOnly} afterEdit={panel.afterEdit} />}
     {panel?.type === 'deleteTask' && <DeleteTaskDialog {...dialogProps} item={panel.item}
       current={timeline.get(panel.item.file.path)}
       onDeleted={() => { close(); notify('已删除任务') }} />}

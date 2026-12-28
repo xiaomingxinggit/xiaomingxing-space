@@ -67,15 +67,15 @@ export function TaskRow({ file, task, actions, children }: Item & { actions: Act
 
 function HomeProject({ project, actions }: { project: Project; actions: Actions }) {
   const { home: file, done } = project
-  const total = project.tasks.length
+  const total = project.total
   const color = fileColor(file)
   return (
     <button className={'project ' + color} onClick={() => actions.go('projects', undefined, file.path)} title={file.path}>
       <span className="tile"><Icon name="rocket" /></span>
       <span className="prow">
         <span className="ptitle"><span className="ellipsis">{project.label}</span>
-          <small>{project.mode === 'ongoing' ? '持续运营' : done + ' / ' + total}</small></span>
-        {project.mode === 'ongoing'
+          <small>{!total ? '尚未规划' : project.mode === 'ongoing' ? '持续运营' : done + ' / ' + total}</small></span>
+        {project.mode === 'ongoing' && total > 0
           ? <span className="home-running">累计完成 {done} 项 · 未完成 {total - done} 项</span>
           : <span className="track"><span style={{ width: (total ? done / total * 100 : 0) + '%' }} /></span>}
       </span>

@@ -224,6 +224,18 @@ it('升级后清除旧索引中的附件任务，不改附件原文和搜索结�
   })
 })
 
+it('升级后重算已有进度文件的类型，不让自定义属性将进度归到日记', () => {
+  const progress = { ...project, path: '项目/摄影/项目进度.md', raw: '---\ntype: daily\n---\n- [ ] 出发' }
+  withIndex(index => index.sync([progress], folders))
+  withDatabase(db => {
+    db.prepare("UPDATE notes SET kind = 'daily', folders = ?").run(JSON.stringify({ ...folders, projectLayout: 4, dailyTaskDate: 2 }))
+  })
+  withIndex(index => {
+    expect(index.sync([progress], folders)).toMatchObject([{ ...progress, kind: 'notes' }])
+    expect(index.search('出发')).toEqual([progress.path])
+  })
+})
+
 it('旧日记即使正文未变化也能按文件名重算默认任务日期，再次扫描不重复', () => {
   const day = { ...project, path: 'Daily/2024-01-01 归档/2024-02-29.md', raw: '# 日记\n- [ ] 早起\n- [x] 阅读 📅 2024-03-01' }
   withIndex(index => index.sync([day], folders))

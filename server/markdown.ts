@@ -187,12 +187,12 @@ export function fileName(title: string, fallback: string) {
   return reserved.test(name) ? '_' + name : name
 }
 
-export function taskLine({ title, day, state = 'todo' }: Pick<CreateInput, 'title' | 'state'> & { day?: string | null }, today: string) {
+export function taskLine({ title, day, state = 'todo' }: Pick<CreateInput, 'title' | 'state' | 'day'>, today: string) {
   if (typeof title !== 'string' || !title.trim() || /[\x00-\x1F]/.test(title)) throw new Error('请输入单行标题')
-  if (day !== undefined && day !== null && !validDay(day)) throw new Error('请选择有效的计划日期。')
+  if (day !== undefined && !validDay(day)) throw new Error('请选择有效的计划日期。')
   if (!withoutDoingTags(title.trim()).trim()) throw new Error('请在状态标签之外填写任务标题')
   if (openComment(title)) throw new Error('请先补全任务标题中的注释。')
-  return moveTask('- [ ] ' + title.trim() + (day === null ? '' : ' 📅 ' + (day ?? today)) + '\n', 1, state)
+  return moveTask('- [ ] ' + title.trim() + ' 📅 ' + (day ?? today) + '\n', 1, state)
 }
 
 export function makeNote(input: CreateInput, folders: Folders, today: string): { path: string; raw: string } {

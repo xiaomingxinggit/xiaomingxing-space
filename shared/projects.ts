@@ -1,7 +1,8 @@
-import type { Attachment, Note, ProjectMode, ProjectStatus, Task } from './vault'
-import { lifecycle, managedTaskBlock, milestones, property, section, type Milestone } from './project-markdown.ts'
+import type { Attachment, Note, ProjectMode, ProjectStatus } from './vault'
+import { lifecycle, milestones, property, section, type Milestone } from './project-markdown.ts'
 import { canvasFile, projectRecord } from './project-files.ts'
 import { validDay } from './daily.ts'
+import { parseProgress, readFields, type TreeFieldsWithDone, type TreeItem } from './project-tree.ts'
 
 export const projectHome = '项目主页.md'
 export const projectStatuses: Record<ProjectStatus, string> = {
@@ -30,13 +31,15 @@ export function isProjectAttachment(path: string, root: string) {
 
 export interface Project {
   home: Note
-  todos: Note[]
-  editableTasks: Set<Task>
+  progress?: Note
+  tree: TreeItem[]
+  treeError?: string
+  total: number
+  legacy: Note[]
   label: string
   dir?: string
   attachments: Attachment[]
   canvas?: Attachment
-  tasks: { file: Note; task: Task }[]
   done: number
   updated: number
   goal: string
@@ -56,7 +59,7 @@ function goalOf(raw: string) {
     .filter(line => !/^(?:#{1,6}\s|[-*+] \[|\d+[.)] \[|<!--|%%)/.test(line)).join('\n').trim()
 }
 
-// 只以主页和独立项目为入口。任务持有原始文件及行号，便于直接回写。
+// 只以主页和独立项目为入口。只有根目录的项目进度文档参与进度统计。
 export function groupProjects(files: Note[], assets: Attachment[], root: string) {
   const projects: Project[] = []
   const folders = new Map<string, Project>()
@@ -65,8 +68,8 @@ export function groupProjects(files: Note[], assets: Attachment[], root: string)
     const stages = milestones(home.raw)
     const closed = isClosed(home.status)
     const project: Project = {
-      home, dir, label: home.title, attachments: [], todos: [], tasks: [], done: 0,
-      updated: home.mtime, goal: goalOf(home.raw), editableTasks: new Set(),
+      home, dir, label: home.title, attachments: [], tree: [], legacy: [], total: 0, done: 0,
+      updated: home.mtime, goal: goalOf(home.raw),
       mode: property(home.raw, 'mode') === 'ongoing' ? 'ongoing' : 'goal',
       created: property(home.raw, 'created'), closed, history: lifecycle(home.raw), milestones: stages,
     }
@@ -88,10 +91,19 @@ export function groupProjects(files: Note[], assets: Attachment[], root: string)
     const group = owner(file.path) ?? (file.kind === 'projects' ? add(file) : undefined)
     if (!group) continue
     const record = projectRecord(file.path, group.dir)
-    if (record?.kind === 'todo' || record?.kind === 'legacy') {
-      group.todos.push(file)
-      const lines = file.raw.split('\n')
-      for (const task of file.tasks) if (managedTaskBlock(lines[task.line - 1] ?? '')) group.editableTasks.add(task)
+    if (record?.kind === 'progress') {
+      group.progress = file
+      try {
+        group.tree = parseProgress(file.raw)
+        for (const item of group.tree) if (item.parent === undefined) {
+          group.total += item.total
+          group.done += item.completed
+        }
+      } catch (error) {
+        group.treeError = error instanceof Error ? error.message : '无法读取项目进度，请检查原文。'
+      }
+    } else if (record?.kind === 'todo' || record?.kind === 'legacy' || file === group.home) {
+      if (file.tasks.length) group.legacy.push(file)
     } else if (record?.kind === 'stage') {
       const due = property(file.raw, 'due')
       group.milestones.push({ name: file.title, date: validDay(due) ? due : '', done: file.status === 'done', file })
@@ -99,10 +111,6 @@ export function groupProjects(files: Note[], assets: Attachment[], root: string)
       group.history.push(...lifecycle(file.raw).map(entry => ({ ...entry, file })))
     }
     group.updated = Math.max(group.updated, file.mtime)
-    for (const task of file.tasks) {
-      group.tasks.push({ file, task })
-      if (task.done) group.done++
-    }
   }
   for (const asset of assets) {
     const group = owner(asset.path)
@@ -115,7 +123,7 @@ export function groupProjects(files: Note[], assets: Attachment[], root: string)
   }
   for (const group of projects) {
     const { home, dir } = group
-    group.todos.sort((a, b) => b.path.localeCompare(a.path))
+    group.legacy.sort((a, b) => a.path.localeCompare(b.path))
     group.history.sort((a, b) => b.date.localeCompare(a.date) || Number(!!b.file) - Number(!!a.file))
     if (!group.closed) group.nextMilestone = group.milestones.filter(stage => !stage.done)
       .sort((a, b) => (a.date || '9999-12-32').localeCompare(b.date || '9999-12-32'))[0]
@@ -124,6 +132,23 @@ export function groupProjects(files: Note[], assets: Attachment[], root: string)
     group.label = folder === home.title ? home.title : home.title + ' · ' + (folder || home.path)
   }
   return projects.sort((a, b) => b.updated - a.updated || a.home.path.localeCompare(b.home.path, 'zh-CN'))
+}
+
+// 旧版的计划日期可能来自文件名或 Markdown 小标题，优先沿用显式日期。
+export function legacyItems(files: Note[]): TreeFieldsWithDone[] {
+  return files.flatMap(file => {
+    try {
+      const rows = new Map(parseProgress(file.raw).map(item => [item.line, item]))
+      return file.tasks.map(task => {
+        const row = rows.get(task.line)
+        if (!row) throw new Error('请检查第 ' + task.line + ' 行的任务格式。')
+        const fields = readFields(task.label)
+        return { ...fields, depth: row.depth, done: task.done, due: fields.due ?? task.date }
+      })
+    } catch (error) {
+      throw new Error(file.path + ' · ' + (error instanceof Error ? error.message : '无法解析旧任务。'))
+    }
+  })
 }
 
 // 项目即使丢失主页，其目录内的任务也不能混入普通任务。

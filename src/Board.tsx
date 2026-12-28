@@ -1,6 +1,5 @@
 import { useState, type DragEvent, type ReactNode } from 'react'
-import type { Snapshot, TaskState } from '../shared/vault'
-import type { Project } from '../shared/projects'
+import type { TaskState } from '../shared/vault'
 import { ModuleStats } from './ModuleStats'
 import { Icon } from './Icon'
 import { IconButton, TaskRow } from './Views'
@@ -76,36 +75,28 @@ function TaskCard({ item, today, actions, children, start, end, active }: {
 const periods: Period[] = ['全部任务', '今天', '已逾期', '未完成', '已完成']
 
 type BoardProps = {
-  projects: Project[]; project: string; setProject: (path: string) => void
-  edit: (item: Item, afterEdit: (day: string) => void) => void
-  vault: Snapshot; tasks: Item[]; actions: Actions; move: Move; remove: (item: Item) => void; initialPeriod: Period
+  today: string; tasks: Item[]; actions: Actions; move: Move; remove: (item: Item) => void; initialPeriod: Period
 }
 
 export function Board(props: BoardProps) {
-  // 视图偏好属于整个 TODO，搜索、日期、拖动状态只属于当前范围。
+  // 从工作台统计切回全部任务时重置筛选，保留列表或看板偏好。
   const [list, setList] = useState(false)
-  return <TaskScope key={props.initialPeriod + ':' + props.project} {...props} list={list} setList={setList} />
+  return <TaskView key={props.initialPeriod} {...props} list={list} setList={setList} />
 }
 
-function TaskScope({ vault, tasks, projects, actions, move, remove, edit, initialPeriod, project, setProject, list, setList }:
+function TaskView({ today, tasks, actions, move, remove, initialPeriod, list, setList }:
   BoardProps & { list: boolean; setList: (value: boolean) => void }) {
   const [period, setPeriod] = useState<Period>(initialPeriod)
   const [day, setDay] = useState('')
   const [query, setQuery] = useState('')
   const [drag, setDrag] = useState<Item>()
   const [over, setOver] = useState<TaskState>()
-  const group = projects.find(p => p.home.path === project)
-  const selected = group?.home
-  const missing = !!project && !group
-  const taskActions = group?.closed || selected?.readOnly ? { ...actions, disabled: true } : actions
-  const cannotAdd = taskActions.disabled || missing
-  const source = project ? group?.tasks ?? [] : tasks
   const term = query.trim().toLowerCase()
-  const shown = source.filter(({ file, task }) => {
+  const shown = tasks.filter(({ file, task }) => {
     if (term && !(task.label + '\n' + file.path + '\n' + file.title).toLowerCase().includes(term)) return false
     if (day) return task.date === day
-    if (period === '今天') return task.date === vault.today
-    if (period === '已逾期') return !task.done && task.date && task.date < vault.today
+    if (period === '今天') return task.date === today
+    if (period === '已逾期') return !task.done && task.date && task.date < today
     if (period === '未完成') return !task.done
     return period === '全部任务' || task.done
   })
@@ -113,33 +104,27 @@ function TaskScope({ vault, tasks, projects, actions, move, remove, edit, initia
   const doing = shown.filter(item => stateOf(item.task) === 'doing').length
   const complete = shown.length ? Math.round(100 * done / shown.length) : 0
   function add(state: TaskState) {
-    if (cannotAdd) return
+    if (actions.disabled) return
     actions.create('tasks', {
-      state, day: day || vault.today, target: selected,
+      state, day: day || today,
       afterCreate(planned) {
         setQuery('')
-        if (day || planned !== vault.today) setDay(planned)
-        if (period !== '今天' || planned !== vault.today) setPeriod('全部任务')
+        if (day || planned !== today) setDay(planned)
+        if (period !== '今天' || planned !== today) setPeriod('全部任务')
       },
     })
   }
   function taskMenu(item: Item) {
     const { file, task } = item
-    const locked = taskActions.disabled || file.readOnly
+    const locked = actions.disabled || file.readOnly
     return <span className="move-grip" title={locked ? '任务只读' : '移动或删除任务'}>
       <Icon name="more" />
       <select disabled={locked} aria-label={'移动任务「' + (task.label || file.title) + '」'} value={stateOf(task)}
         onChange={e => {
           const value = e.target.value
           if (value === 'delete') remove(item)
-          else if (value === 'edit') edit(item, next => {
-            setQuery('')
-            if (day) setDay(next)
-            setPeriod('全部任务')
-          })
           else void move(item, value as TaskState)
         }}>
-        {group?.editableTasks.has(task) && <option value="edit">编辑任务…</option>}
         {states.map(s => <option key={s} value={s}>移到{columns[s]}</option>)}
         <option value="delete">删除任务…</option>
       </select>
@@ -150,7 +135,7 @@ function TaskScope({ vault, tasks, projects, actions, move, remove, edit, initia
     setOver(undefined)
   }
   function canDrop(state: TaskState) {
-    return drag && !taskActions.disabled && !drag.file.readOnly && stateOf(drag.task) !== state
+    return drag && !actions.disabled && !drag.file.readOnly && stateOf(drag.task) !== state
   }
   function drop(event: DragEvent, state: TaskState) {
     event.preventDefault()
@@ -158,10 +143,6 @@ function TaskScope({ vault, tasks, projects, actions, move, remove, edit, initia
     release()
   }
   return <div className="board-view">
-    {selected && <button className="board-return" aria-label="返回项目" title={selected.path}
-      onClick={() => actions.go('projects', undefined, selected.path)}>
-      <Icon name="left" /><span className="ellipsis">{group.label}</span>
-    </button>}
     <div className="board-heading">
       <div>
         <h1>TODO</h1>
@@ -175,7 +156,7 @@ function TaskScope({ vault, tasks, projects, actions, move, remove, edit, initia
           <button aria-pressed={!list} className={!list ? 'selected' : ''} onClick={() => setList(false)}><Icon name="board" />看板</button>
           <button aria-pressed={list} className={list ? 'selected' : ''} onClick={() => setList(true)}><Icon name="list" />列表</button>
         </div>
-        <button className="primary" disabled={cannotAdd} onClick={() => add('todo')}><Icon name="plus" />新建任务</button>
+        <button className="primary" disabled={actions.disabled} onClick={() => add('todo')}><Icon name="plus" />新建任务</button>
       </div>
     </div>
     <div className="board-toolbar">
@@ -191,27 +172,13 @@ function TaskScope({ vault, tasks, projects, actions, move, remove, edit, initia
           <input type="date" aria-label="按计划日期筛选" min="1000-01-01" max="9999-12-31" value={day}
             onChange={e => { setDay(e.target.value); setPeriod('全部任务') }} />
         </label>
-        <label className="board-project"><Icon name="filter" />
-          <select aria-label="按项目筛选" value={project} onChange={e => setProject(e.target.value)}>
-            <option value="">普通任务</option>
-            {missing && <option value={project} disabled>项目已移走</option>}
-            {projects.map(({ home, label }) => <option key={home.path} value={home.path}>{label}</option>)}
-          </select>
-          <Icon name="down" />
-        </label>
       </div>
     </div>
-    {group?.closed ? <div className="board-clear" role="status">项目已结束，任务仅供回看。恢复项目后可继续操作。</div>
-      : selected?.readOnly && <div className="board-clear" role="status">项目主页只读，无法向该项目添加任务。</div>}
-    {missing && <div className="board-clear" role="status">
-      项目主页已移动或删除。
-      <button onClick={() => setProject('')}>清除筛选</button>
-    </div>}
     {list && <ModuleStats name="任务" metrics={[
       ['待办', shown.length - done - doing, 'tasks', 'violet'], ['进行中', doing, 'recent'], ['已完成', done, 'check', 'mint'],
     ]} />}
     {list ? <section className="card list" aria-label="任务列表">
-      {shown.map(item => <TaskRow key={keyOf(item)} {...item} actions={taskActions}>{taskMenu(item)}</TaskRow>)}
+      {shown.map(item => <TaskRow key={keyOf(item)} {...item} actions={actions}>{taskMenu(item)}</TaskRow>)}
       {!shown.length && <div className="empty">暂无任务</div>}
     </section> : <div className="lanes">
       {states.map(state => {
@@ -228,9 +195,9 @@ function TaskScope({ vault, tasks, projects, actions, move, remove, edit, initia
           <div className="lane-title">
             <span className="lane-status">{state === 'done' && <Icon name="check" />}</span>
             <h2>{columns[state]}</h2><span className="lane-count">{items.length}</span><div className="fill" />
-            <IconButton name="plus" title={'添加到' + columns[state]} disabled={cannotAdd} onClick={() => add(state)} />
+            <IconButton name="plus" title={'添加到' + columns[state]} disabled={actions.disabled} onClick={() => add(state)} />
           </div>
-          {items.map(item => <TaskCard key={keyOf(item)} item={item} today={vault.today} actions={taskActions}
+          {items.map(item => <TaskCard key={keyOf(item)} item={item} today={today} actions={actions}
             active={!!drag && keyOf(item) === keyOf(drag)}
             start={event => {
               event.dataTransfer.effectAllowed = 'move'
@@ -242,7 +209,7 @@ function TaskScope({ vault, tasks, projects, actions, move, remove, edit, initia
             <span>{over === state ? '松开即可移入' :
               state === 'todo' ? '暂无待办任务' : state === 'doing' ? '暂无进行中的任务' : '暂无已完成的任务'}</span>
           </div>}
-          <button className="lane-add" disabled={cannotAdd} onClick={() => add(state)}><Icon name="plus" />添加任务</button>
+          <button className="lane-add" disabled={actions.disabled} onClick={() => add(state)}><Icon name="plus" />添加任务</button>
         </section>
       })}
     </div>}

@@ -161,41 +161,6 @@ export function projectTaskDates(raw: string, tasks: { line: number; date?: stri
   }
 }
 
-export function managedTaskBlock(line: string) {
-  return /^- \[[ xX]\] .+ (\^space-[a-f0-9]{12})[ \t]*\r?$/.exec(line)?.[1]
-}
-
-// 块号只在正文行末或单独成行时定义。链接、围栏代码和较长块号的前缀都是合法正文。
-export function hasBlock(raw: string, block: string, exceptLine?: number) {
-  const { lines, body, headings } = structure(raw.replace(/^\uFEFF/, ''))
-  const matches = (i: number) => i + 1 !== exceptLine && /(?:^|\s)(\^[a-zA-Z0-9-]+)\s*$/.exec(lines[i])?.[1] === block
-  for (const i of body) if (matches(i)) return true
-  return headings.some(h => matches(h.at))
-}
-
-// 只重排工作台创建的单行任务，保留块标识及原来文件中的其他内容。
-export function reviseProjectTodo(raw: string, line: number, text: string, moving: boolean) {
-  const bom = raw.startsWith('\uFEFF') ? '\uFEFF' : ''
-  const { headings, lines, unsafe } = structure(raw.slice(bom.length))
-  const row = line - 1
-  const block = managedTaskBlock(lines[row] ?? '')
-  if (unsafe || !block || hasBlock(raw, block, line)) {
-    throw new Error('任务所在段落或块标识已改变，请直接编辑原文。')
-  }
-  const replacement = text.trimEnd() + ' ' + block
-  if (moving) {
-    const end = headings.find(h => h.at > row)?.at ?? lines.length
-    const following = lines.slice(row + 1, end).find(s => s.trim())
-    if (following && !/^(?:[-*+]|\d+[.)])\s+/.test(following)) {
-      throw new Error('任务下面有子项或正文，请在原文中一起调整排期。')
-    }
-    lines.splice(row, 1)
-  } else {
-    lines[row] = replacement + (lines[row].endsWith('\r') ? '\r' : '')
-  }
-  return { source: bom + lines.join('\n'), replacement, block }
-}
-
 export function lifecycle(raw: string) {
   const pattern = /^- (\d{4}-\d{2}-\d{2}) · (进行中|已暂停|已完成|已终止|进展|达成里程碑|恢复里程碑)(?: · (.+))?$/
   return records(raw, '项目历程', pattern).rows.map(({ match, at }) => {

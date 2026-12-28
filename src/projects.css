@@ -63,8 +63,7 @@
   margin-block: -7px;
 }
 .project-meter > span > span { display: inline-flex; gap: 4px; align-items: center; }
-.project-meter .ico { width: 13px; height: 13px; }
-.project-meter:hover, .project-meter:hover strong { color: var(--blue); }
+.project-card .project-meter { pointer-events: none; }
 .project-meter strong { color: var(--ink); font-weight: 600; }
 .project-meter progress {
   appearance: none;
@@ -123,7 +122,6 @@
 .project-options option { color: var(--body); background: var(--paper); }
 .project-glance.card { gap: 30px; padding-block: 20px; }
 .project-glance > div { flex: 1; overflow-wrap: anywhere; min-width: 0; }
-.project-glance .project-meter { width: min(29%, 280px); }
 .project-glance p { margin-top: 6px; line-height: 1.75; white-space: pre-wrap; }
 .project-panel h2 { gap: 9px; color: var(--ink); font-size: 16px; letter-spacing: 0; }
 .project-panel .project-glance h2 { font-size: 13px; font-weight: 500; color: var(--sub); }
@@ -134,8 +132,8 @@
   margin-top: 17px;
   display: grid;
   gap: 17px;
-  grid-template-columns: minmax(0, 1.24fr) minmax(0, 1fr);
-  align-items: stretch;
+  grid-template-columns: minmax(0, 1.6fr) minmax(308px, 1fr);
+  align-items: start;
 }
 .project-columns .card { padding: 0 20px 12px; }
 .project-head { gap: 13px; min-height: 63px; border-bottom: 1px solid var(--soft); }
@@ -175,7 +173,6 @@
   .project-filters h2 { font-size: 14px; white-space: nowrap; }
   .project-filters { gap: 8px; }
   .project-filters .explorer-search { max-width: 60%; min-width: 0; }
-  .project-glance .project-meter { width: 100%; }
   .project-identity h1 { font-size: 23px; }
   .project-identity .tile { width: 44px; height: 44px; border-radius: 12px; }
   .project-identity .tile .ico { width: 23px; height: 23px; }
@@ -233,8 +230,8 @@
 .next-stage .ico { width: 14px; flex: none; }
 .next-stage time { margin-left: auto; flex: none; }
 .next-stage time[data-urgent] { color: var(--gold); font-weight: 600; }
-.meter-link { display: inline-flex; gap: 2px; color: var(--blue); align-items: center; font-size: 11px; }
 .project-primary, .project-files { min-width: 0; }
+.project-files .project-attachments { margin-top: 17px; }
 .project-panel > .milestones { margin-top: 17px; padding-bottom: 12px; }
 .milestones li { display: flex; align-items: center; gap: 12px; min-height: 69px; }
 .milestones li + li { border-top: 1px solid var(--soft); }

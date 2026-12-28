@@ -3,6 +3,7 @@ import { projectModes, projectStatuses, type Project } from '../shared/projects'
 import type { Attachment, Note, ProjectStatus, Snapshot } from '../shared/vault'
 import { AttachmentPreview, AttachmentRow, useAttachmentInput } from './Attachments'
 import { Icon } from './Icon'
+import { ProjectTree } from './ProjectTree'
 import { ProjectProgress } from './ProjectProgress'
 import { Progress, ProjectOverview, type ProjectDraft, type ProjectTools } from './ProjectOverview'
 import { fileColor, obsidianUrl, when, type Actions, type Write } from './workspace'
@@ -11,7 +12,7 @@ import './projects.css'
 
 type Props = {
   vault: Snapshot; projects: Project[]; path: string; actions: Actions; write: Write; upload: Upload
-  enter: (path: string) => void; board: (path: string) => void
+  enter: (path: string) => void
   busy: boolean; error: string; openCanvas: () => void
 }
 
@@ -21,7 +22,7 @@ const statusOf = (file: Note) => file.status || 'active'
 const orders = { active: '进行中优先', milestone: '里程碑日期', recent: '最近更新' }
 const priority = (p: Project) => p.closed ? 2 : statusOf(p.home) === 'active' ? 0 : 1
 
-function ProjectCard({ project, today, enter, board }: { project: Project; today: string } & Pick<Props, 'enter' | 'board'>) {
+function ProjectCard({ project, today, enter }: { project: Project; today: string } & Pick<Props, 'enter'>) {
   const { home, updated, goal, attachments } = project
   const status = statusOf(home)
   const next = project.nextMilestone
@@ -35,7 +36,7 @@ function ProjectCard({ project, today, enter, board }: { project: Project; today
         ? projectStatuses[status as ProjectStatus] : status}</span>
     </button>
     <span className="project-summary ellipsis">{projectModes[project.mode]} · {summary}</span>
-    <Progress project={project} board={board} />
+    <Progress project={project} />
     {next && <span className="next-stage" title={next.name}>
       <Icon name="flag" /><span className="ellipsis">{next.name}</span>
       {next.date && <time dateTime={next.date} title={next.date} data-urgent={next.date <= today || undefined}>
@@ -66,9 +67,10 @@ function ProjectPanel(props: Props & ProjectTools) {
     <ProjectOverview {...props} />
     {dir ? <div className="project-columns">
       <div className="project-primary">
-        <ProjectProgress {...props} today={vault.today} />
+        <ProjectTree {...props} today={vault.today} />
       </div>
       <div className="project-files">
+        <ProjectProgress {...props} today={vault.today} />
         <section className="card project-attachments" {...drop}>
           <div className="project-head">
             <h2><Icon name="attachments" />项目附件<small>{attachments.length}</small></h2>
@@ -162,7 +164,7 @@ export function Projects(props: Props) {
         </label>
       </div>
       {visible.length ? <div className="project-grid">
-        {visible.map(p => <ProjectCard key={p.home.path} project={p} today={props.vault.today} enter={enter} board={props.board} />)}
+        {visible.map(p => <ProjectCard key={p.home.path} project={p} today={props.vault.today} enter={enter} />)}
       </div> : <div className="card project-blank"><Icon name="search" />
         <h2>没有匹配的项目</h2><button onClick={() => { setFilter('all'); setQuery('') }}>清除筛选</button>
       </div>}

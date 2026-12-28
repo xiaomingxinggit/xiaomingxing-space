@@ -213,7 +213,7 @@ it('附件写入中断只清理本次临时文件，保留同名原件，库只�
 })
 
 it('上传期间项目主页被外部编辑，发布前拒绝并移除本次上传的临时文件', async () => {
-  const project = await storage.createProject('03_Projects/摄影/项目主页.md', '原始')
+  const [project] = await storage.createProject('03_Projects/摄影/项目主页.md', '原始')
   async function* data() {
     yield Buffer.from('a')
     await writeFile(join(vault, project.path), '外部变更')
@@ -225,7 +225,7 @@ it('上传期间项目主页被外部编辑，发布前拒绝并移除本次上�
 })
 
 it('接收 Markdown 附件期间项目被移走时，不在原路径重建空目录', async () => {
-  const home = await storage.createProject('03_Projects/摄影/项目主页.md', '原始')
+  const [home] = await storage.createProject('03_Projects/摄影/项目主页.md', '原始')
   const projects = join(vault, '03_Projects')
   async function* content() {
     yield Buffer.from('# ')
@@ -238,7 +238,7 @@ it('接收 Markdown 附件期间项目被移走时，不在原路径重建空目
 })
 
 it('画板按格式化后的 UTF-8 字节数检查 4 MB 上限，避免写入后无法读取', async () => {
-  const home = await storage.createProject('03_Projects/摄影/项目主页.md', '原始')
+  const [home] = await storage.createProject('03_Projects/摄影/项目主页.md', '原始')
   const raw = JSON.stringify({ spaceBoard: 1, nodes: [
     { id: 'text', type: 'text', x: 0, y: 0, width: 20, height: 20, text: '字'.repeat(1_400_000) },
   ], edges: [] })
@@ -247,10 +247,47 @@ it('画板按格式化后的 UTF-8 字节数检查 4 MB 上限，避免写入后
   expect(await readdir(join(vault, '03_Projects/摄影'))).not.toContain('项目画板.canvas')
 })
 
+it('进度原文保存期间主页被外部关闭时，放弃保存', async () => {
+  const [home, progress] = await storage.createProject('03_Projects/摄影/项目主页.md', '# 摄影')
+  await expect(storage.update(progress.path, progress.version, raw => {
+    writeFileSync(join(vault, home.path), '---\nstatus: completed\n---\n# 摄影')
+    return raw + '- [ ] 临时任务\n'
+  }, home.path)).rejects.toMatchObject({ status: 409 })
+  expect(await readFile(join(vault, progress.path), 'utf8')).toBe(progress.raw)
+  expect((await storage.scan()).readOnly).toBe(false)
+})
+
+it('重复勾选没有产生改动时也复核进度版本，避免将旧原文返回给页面', async () => {
+  const [home, progress] = await storage.createProject('03_Projects/计划/项目主页.md', '# 计划')
+  await expect(storage.projectFiles(home.path, home.version, async (_, read) => {
+    const previous = await read(progress.path)
+    await writeFile(join(vault, progress.path), '外部编辑')
+    return [{ path: progress.path, raw: previous!.raw }]
+  })).rejects.toMatchObject({ status: 409 })
+  expect(await readFile(join(vault, progress.path), 'utf8')).toBe('外部编辑')
+})
+
+it('历史任务读取后被外部改动，导入放弃发布并移除本次暂存', async () => {
+  const dir = '03_Projects/整理'
+  const [home, progress] = await storage.createProject(dir + '/项目主页.md', '# 整理')
+  const task = join(vault, dir, 'TODO/未排期.md')
+  await mkdir(join(vault, dir, 'TODO'))
+  await writeFile(task, '- [ ] 旧任务')
+  await expect(storage.projectFiles(home.path, home.version, async (_, read, readLegacy) => {
+    await read(progress.path)
+    const [old] = await readLegacy()
+    await writeFile(task, '- [x] 外部完成')
+    return [{ path: progress.path, raw: old.raw }]
+  })).rejects.toMatchObject({ status: 409 })
+  expect(await readFile(task, 'utf8')).toBe('- [x] 外部完成')
+  expect(await readFile(join(vault, progress.path), 'utf8')).toBe(progress.raw)
+  expect((await storage.scan()).readOnly).toBe(false)
+})
+
 it('多文件写入在发布前复核两个版本，并拒绝跨项目目标，外部改动不被覆盖', async () => {
   const dir = '03_Projects/验收/'
-  const home = await storage.createProject(dir + '项目主页.md', '# 主页')
-  const source = dir + 'TODO/2027-01-06.md', dest = dir + 'TODO/2027-01-07.md'
+  const [home] = await storage.createProject(dir + '项目主页.md', '# 主页')
+  const source = dir + '里程碑/发布.md', dest = dir + '项目历程/2027-01-07.md'
   await writeFile(join(vault, source), original)
   await writeFile(join(vault, dest), '手写目标')
   await expect(storage.projectFiles(home.path, home.version, async (_, read) => {
@@ -261,10 +298,12 @@ it('多文件写入在发布前复核两个版本，并拒绝跨项目目标，�
   })).rejects.toMatchObject({ status: 409 })
   expect(await readFile(join(vault, source), 'utf8')).toBe('外部改动')
   expect(await readFile(join(vault, dest), 'utf8')).toBe('手写目标')
-  await expect(storage.projectFiles(home.path, home.version, async (_, read) => {
-    await read('03_Projects/另一项目/TODO/未排期.md')
-    return []
-  })).rejects.toMatchObject({ status: 403 })
+  for (const path of ['03_Projects/另一项目/项目进度.md', dir + 'TODO/未排期.md']) {
+    await expect(storage.projectFiles(home.path, home.version, async (_, read) => {
+      await read(path)
+      return [{ path, raw: '- [ ] 越界写入' }]
+    })).rejects.toMatchObject({ status: 403 })
+  }
   expect((await storage.scan()).readOnly).toBe(false)
   const saved = await storage.projectFiles(home.path, home.version, async (_, read) => {
     await read(dest)
@@ -277,12 +316,12 @@ it('多文件写入在发布前复核两个版本，并拒绝跨项目目标，�
   expect(await readFile(join(backups, backup, dest), 'utf8')).toBe('手写目标')
 })
 
-it('跨日期移动任务时目标被外部改写，保留备份和中断记录并拒绝后续写入', async () => {
-  const dir = '03_Projects/改期/'
-  const home = await storage.createProject(dir + '项目主页.md', '# 项目主页')
-  const source = dir + 'TODO/2027-01-06.md', dest = dir + 'TODO/2027-01-07.md'
-  const task = '- [ ] 请保留 ^space-aaaabbbbcccc'
-  await writeFile(join(vault, source), task)
+it('更新里程碑时历程被外部改写，保留备份和中断记录并拒绝后续写入', async () => {
+  const dir = '03_Projects/发版/'
+  const [home] = await storage.createProject(dir + '项目主页.md', '# 项目主页')
+  const source = dir + '里程碑/发布.md', dest = dir + '项目历程/2027-01-07.md'
+  const milestone = '# 发布'
+  await writeFile(join(vault, source), milestone)
   await writeFile(join(vault, dest), '旧内容')
   const { rename: publish } = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')
   const concurrentEdit = vi.mocked(rename).mockImplementation(async (from, to) => {
@@ -293,21 +332,21 @@ it('跨日期移动任务时目标被外部改写，保留备份和中断记录�
     await expect(storage.projectFiles(home.path, home.version, async (_, read) => {
       await read(source)
       await read(dest)
-      return [{ path: dest, raw: '旧内容\n' + task }, { path: source, raw: '' }]
+      return [{ path: dest, raw: '旧内容\n达成里程碑' }, { path: source, raw: '---\nstatus: done\n---\n' + milestone }]
     })).rejects.toMatchObject({ status: 503 })
   } finally {
     concurrentEdit.mockReset()
   }
   const pending = JSON.parse(await readFile(join(backups, 'write.pending'), 'utf8'))
   expect(pending.files.map((f: { path: string }) => f.path)).toEqual([dest, source])
-  expect(await readFile(join(backups, pending.files[1].backup, source), 'utf8')).toBe(task)
+  expect(await readFile(join(backups, pending.files[1].backup, source), 'utf8')).toBe(milestone)
   expect(await readFile(join(vault, dest), 'utf8')).toBe('外部恢复')
   await expect(storage.create('继续写入.md', '测试', false)).rejects.toMatchObject({ status: 403 })
 })
 
 async function occupiedCanvas() {
   const dir = '03_Projects/画板'
-  const home = await storage.createProject(dir + '/项目主页.md', '# 空间')
+  const [home] = await storage.createProject(dir + '/项目主页.md', '# 空间')
   const path = dir + '/项目画板.canvas'
   const save = { homeVersion: home.version, version: null, raw: '{"v":1}', check: () => {} }
   const first = (await storage.projectCanvas(home.path, save)).file!
@@ -317,7 +356,7 @@ async function occupiedCanvas() {
 
 it('大画板频繁自动保存时只压缩库外历史副本，逐版仍可无损还原，原画板保持 JSON', async () => {
   const dir = '03_Projects/大画板'
-  const home = await storage.createProject(dir + '/项目主页.md', '# 空间')
+  const [home] = await storage.createProject(dir + '/项目主页.md', '# 空间')
   const path = dir + '/项目画板.canvas'
   const versions = Array.from({ length: 3 }, (_, i) =>
     JSON.stringify({ spaceBoard: 1, nodes: [{ id: 'n', type: 'text', text: '原始内容🎨'.repeat(5400) + i }], edges: [] }) + '\n')

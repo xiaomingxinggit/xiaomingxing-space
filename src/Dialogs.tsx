@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import type { Note, ProjectMode, Snapshot, TaskState } from '../shared/vault'
-import { projectModes, type Project } from '../shared/projects'
-import { projectFolders, taskFile } from '../shared/project-files'
+import { projectHome, projectModes } from '../shared/projects'
+import { projectFolders } from '../shared/project-files'
+import { progressFile } from '../shared/project-tree'
 import { FileRow, IconButton } from './Views'
 import { Icon } from './Icon'
 import { useUnsaved } from './useVault'
@@ -102,30 +103,8 @@ interface Shared {
   busy: boolean
 }
 
-export function TaskFields({ state, setState, day, setDay, today, optional, busy, hideState }: {
-  state: TaskState; setState: (value: TaskState) => void; day: string; setDay: (value: string) => void
-  today: string; optional: boolean; busy: boolean; hideState?: boolean
-}) {
-  return <div className="task-fields">
-    {!hideState && <label>任务状态
-      <select value={state} disabled={busy} onChange={e => setState(e.target.value as TaskState)}>
-        {states.map(key => <option key={key} value={key}>{columns[key]}</option>)}
-      </select>
-    </label>}
-    <div className="plan-date">
-      <label>计划日期
-        <input type="date" min="1000-01-01" max="9999-12-31" required={!optional} readOnly={busy}
-          value={day} onChange={e => setDay(e.target.value)} />
-      </label>
-      {optional && <button type="button" className="unset-day" disabled={busy} aria-pressed={!day}
-        onClick={() => setDay(day ? '' : today)}>{day ? '未排期' : '改为今天'}</button>}
-    </div>
-  </div>
-}
-
-export function CreateDialog({ kind, vault, projects, defaults, draft, setDraft, close, actions, write, error, busy, onSaved }: Shared & {
+export function CreateDialog({ kind, vault, defaults, draft, setDraft, close, actions, write, error, busy, onSaved }: Shared & {
   defaults?: TaskDefaults
-  projects: Project[]
   kind: CreateKind; vault: Snapshot; draft: string; setDraft: (s: string) => void
   onSaved: (note: Note) => void
 }) {
@@ -135,25 +114,18 @@ export function CreateDialog({ kind, vault, projects, defaults, draft, setDraft,
   const [title, setTitle] = useState('')
   const [body, setBody] = useState('')
   const [mode, setMode] = useState<ProjectMode>('goal')
-  const target = defaults?.target
-  const project = target && projects.find(p => p.home.path === target.path)
   const [state, setState] = useState<TaskState>(defaults?.state ?? 'todo')
   const [day, setDay] = useState(defaults?.day ?? vault.today)
   const dirty = !!(title || body) || (isTask && day !== (defaults?.day ?? vault.today))
   useUnsaved(dirty)
-  const taskReadOnly = isTask && project?.todos.some(t => t.path === project.dir + '/' + taskFile(day || null) && t.readOnly)
-  const outdated = target && !projects.some(p => p.home.path === target.path
-    && p.home.version === target.version && !p.home.readOnly && !p.closed)
   const dismiss = () => {
     if (!busy && (isMemo || !dirty || confirm('放弃这次新建的内容？'))) close()
   }
   async function submit(e: FormEvent) {
     e.preventDefault()
-    if (actions.disabled || outdated || taskReadOnly) return
-    const file = await write(target
-      ? { action: 'append', title, path: target.path, version: target.version, state, day: day || null }
-      : { action: 'create', input: { kind, title: title.trim(), body: isMemo ? draft : body,
-        ...(isProject ? { mode } : {}), ...(isTask ? { state, day } : {}) } })
+    if (actions.disabled) return
+    const file = await write({ action: 'create', input: { kind, title: title.trim(), body: isMemo ? draft : body,
+      ...(isProject ? { mode } : {}), ...(isTask ? { state, day } : {}) } })
     if (file) {
       if (isTask) defaults?.afterCreate?.(day)
       onSaved(file)
@@ -173,7 +145,17 @@ export function CreateDialog({ kind, vault, projects, defaults, draft, setDraft,
           {Object.entries(projectModes).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
         </select>
       </label>}
-      {isTask && <TaskFields {...{ state, setState, day, setDay, busy }} today={vault.today} optional={!!project?.dir} />}
+      {isTask && <div className="task-fields">
+        <label>任务状态
+          <select value={state} disabled={busy} onChange={e => setState(e.target.value as TaskState)}>
+            {states.map(key => <option key={key} value={key}>{columns[key]}</option>)}
+          </select>
+        </label>
+        <label>计划日期
+          <input type="date" min="1000-01-01" max="9999-12-31" required readOnly={busy}
+            value={day} onChange={e => setDay(e.target.value)} />
+        </label>
+      </div>}
       {!isTask && <label>{isMemo ? '存入收件箱' : isProject ? mode === 'ongoing' ? '运营方向（选填）' : '项目目标与内容（选填）' : '内容'}
         <textarea required={isMemo} readOnly={busy} maxLength={isMemo ? 4000 : 100000}
           value={isMemo ? draft : body} onChange={e => (isMemo ? setDraft : setBody)(e.target.value)}
@@ -187,17 +169,16 @@ export function CreateDialog({ kind, vault, projects, defaults, draft, setDraft,
       </label>}
       {isProject && <div className="project-scaffold">
         <span><Icon name="folderOpen" />每个项目都会创建独立文件夹</span>
-        <small><span><Icon name="file" />项目主页.md</span>
+        <small><span><Icon name="file" />{projectHome}</span>
+          <span><Icon name="file" />{progressFile}</span>
           {projectFolders.map(folder => <span key={folder}><Icon name="projects" />{folder}</span>)}
         </small>
       </div>}
-      {taskReadOnly && <div className="error-notice" role="alert">所选日期的任务文件只读，请检查权限或选择其他日期。</div>}
-      {outdated && <div className="error-notice" role="alert">项目主页已变化，请核对项目后重新添加任务。</div>}
       {error && <div className="error-notice" role="alert">{error}</div>}
       <footer>
         {!isTask && <small>存入 {isMemo ? vault.folders.inbox : vault.folders[kind]}</small>}
         <div className="fill" />
-        <button className="primary" disabled={actions.disabled || outdated || taskReadOnly || (isMemo ? !draft.trim() : !title.trim())}>
+        <button className="primary" disabled={actions.disabled || (isMemo ? !draft.trim() : !title.trim())}>
           {isTask ? day === vault.today ? '添加到今天' : '添加任务' : '保存'}
         </button>
       </footer>

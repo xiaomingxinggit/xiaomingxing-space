@@ -8,7 +8,7 @@ import { Icon } from './Icon'
 import { IconButton } from './Views'
 import { useUnsaved } from './useVault'
 
-export type ProgressEdit = Exclude<ProjectDraft, { kind: 'overview' }>
+export type ProgressEdit = Extract<ProjectDraft, { kind: 'progress' | 'milestone' }>
 type Props = ProjectTools & { today: string }
 
 export function milestoneChange(project: Project, value: Milestone, index?: number): Mutation {
@@ -120,6 +120,6 @@ export function ProjectProgress(props: Props) {
         {created && <li><time dateTime={created}>{created}</time><span>创建项目</span></li>}
       </ol> : <p className="project-quiet">暂无进展记录</p>}
     </section>
-    {draft && draft.kind !== 'overview' && <ProgressDialog {...props} edit={draft} close={() => setDraft(undefined)} />}
+    {draft && (draft.kind === 'progress' || draft.kind === 'milestone') && <ProgressDialog {...props} edit={draft} close={() => setDraft(undefined)} />}
   </>
 }

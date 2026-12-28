@@ -1,9 +1,6 @@
 .board-view { min-width: 0; padding-top: clamp(28px, 5vh, 58px); }
-.board-return { max-width: 100%; margin-bottom: 14px; font-size: 13px; color: var(--sub); gap: 5px; }
-.board-return:hover { color: var(--blue); }
-.board-return .ico { width: 15px; }
 .board-heading, .board-controls, .board-progress, .board-toolbar, .board-periods, .board-filters,
-.board-search, .board-project, .lane-title, .ticket-top, .ticket-foot, .ticket-foot time {
+.board-search, .lane-title, .ticket-top, .ticket-foot, .ticket-foot time {
   display: flex;
   align-items: center;
 }
@@ -42,8 +39,7 @@
 .board-periods button:hover { background: var(--hover); color: var(--ink); }
 .board-periods button[aria-pressed=true] { background: var(--selected); color: var(--blue); font-weight: 600; }
 .board-filters { gap: 9px; min-width: 0; }
-.board-search, .board-project {
-  position: relative;
+.board-search {
   gap: 7px;
   padding: 0 11px;
   min-width: 0;
@@ -53,22 +49,9 @@
   background: var(--paper);
   color: var(--sub);
 }
-.board-search:focus-within, .board-project:focus-within { border-color: var(--blue); }
-.board-search .ico, .board-project .ico { width: 16px; pointer-events: none; }
-.board-search input, .board-project select { min-width: 0; height: 100%; font-size: 13px; outline: 0; }
-.board-search input { width: clamp(90px, 9vw, 142px); }
-.board-project { padding: 0; }
-.board-project select {
-  max-width: 176px;
-  appearance: none;
-  cursor: pointer;
-  text-overflow: ellipsis;
-  padding: 0 30px 0 33px;
-}
-.board-project .ico { position: absolute; left: 10px; }
-.board-project .ico:last-child { right: 9px; left: auto; width: 14px; }
-.board-clear { font-size: 13px; color: var(--sub); margin-bottom: 17px; }
-.board-clear button { color: var(--blue); margin-left: 12px; font-size: inherit; }
+.board-search:focus-within { border-color: var(--blue); }
+.board-search .ico { width: 16px; pointer-events: none; }
+.board-search input { min-width: 0; width: clamp(90px, 9vw, 142px); height: 100%; font-size: 13px; outline: 0; }
 .lanes {
   display: grid;
   grid-template-columns: repeat(3,minmax(0,1fr));
@@ -230,7 +213,7 @@
   .board-toolbar { margin: 18px 0 15px; }
   .board-search { flex: 1; }
   .board-search input { width: 100%; }
-  .board-project select { max-width: 138px; }
+  .board-filters { gap: 7px; }
   .board-periods button { padding: 6px 7px; font-size: 12px; }
   .lanes { grid-template-columns: minmax(0,1fr); gap: 16px; }
   .lane { min-height: 0; padding-inline: 13px; }
@@ -279,16 +262,7 @@
 .board-date:is([data-selected=true], :has(input:focus-visible)) input { opacity: 1; }
 .task-fields { display: grid; grid-template-columns: 1fr 1.15fr; gap: 12px; }
 .task-fields label, .task-fields input { min-width: 0; }
-.plan-date { min-width: 0; position: relative; }
-.unset-day { position: absolute; top: 0; right: 0; font-size: 12px; line-height: 20px; color: var(--blue); }
-.unset-day:hover { text-decoration: underline; }
 .task-fields :is(input,select) { height: 42px; }
-@media (max-width: 740px) {
-  .board-filters { gap: 7px; }
-  .board-filters:has(.board-date:is([data-selected=true], :has(input:focus-visible))) { flex-wrap: wrap; }
-  .board-filters:has(.board-date:is([data-selected=true], :has(input:focus-visible))) .board-search { flex: 100%; }
-  .board-date:is([data-selected=true], :has(input:focus-visible)) { flex: 1; }
-}
 @media (max-width: 375px) {
   .task-fields { grid-template-columns: 1fr; gap: 0; }
 }

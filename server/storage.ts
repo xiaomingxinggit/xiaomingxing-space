@@ -10,12 +10,13 @@ import { gzip } from 'node:zlib'
 import type { Attachment, SourceFile } from '../shared/vault'
 import { isProjectAttachment, projectDirectory, projectHome } from '../shared/projects.ts'
 import { projectFolders, projectRecord } from '../shared/project-files.ts'
+import { initialProgress, progressFile } from '../shared/project-tree.ts'
 import { canvasFile } from '../shared/canvas-format.ts'
 
 export type AssetInfo = Omit<Attachment, 'id'>
 type HomeVersion = Pick<SourceFile, 'path' | 'version'> & { check?: (home: SourceFile) => void }
 type Change = { path: string; raw: string; previous?: SourceFile }
-export type ReadRecord = (path: string) => Promise<SourceFile | undefined>
+type ReadRecord = (path: string) => Promise<SourceFile | undefined>
 
 export class StorageError extends Error {
   constructor(readonly status: 400 | 403 | 409 | 423 | 503, message: string) {
@@ -328,7 +329,7 @@ export class VaultStorage {
     })
   }
 
-  createProject(path: string, raw: string): Promise<SourceFile> {
+  createProject(path: string, raw: string): Promise<[SourceFile, SourceFile]> {
     return this.run(async () => {
       validateText(raw)
       const names = path.split('/')
@@ -346,6 +347,7 @@ export class VaultStorage {
       try {
         for (const part of projectFolders) await fs.mkdir(join(staging, part))
         await fs.writeFile(join(staging, projectHome), raw, { flag: 'wx', flush: true })
+        await fs.writeFile(join(staging, progressFile), initialProgress, { flag: 'wx', flush: true })
         let candidate = name
         let suffix = 2
         while (await info(join(dir, candidate)) || await info(join(dir, candidate + '.md'))) {
@@ -353,37 +355,65 @@ export class VaultStorage {
         }
         await fs.rename(staging, join(dir, candidate))
         published = true
-        return await this.read(base + '/' + candidate + '/' + projectHome)
+        const folder = base + '/' + candidate + '/'
+        return await Promise.all([this.read(folder + projectHome), this.read(folder + progressFile)])
       } finally {
         if (!published) {
           await fs.unlink(join(staging, projectHome)).catch(() => {})
+          await fs.unlink(join(staging, progressFile)).catch(() => {})
           for (const part of [...projectFolders, '']) await fs.rmdir(join(staging, part)).catch(() => {})
         }
       }
     })
   }
 
-  // 在一个队列操作内读取并更新项目的多份文件，改期、状态变化和历程都走这里。
-  projectFiles(homePath: string, version: string | undefined,
-    work: (home: SourceFile, read: ReadRecord) => Promise<Pick<SourceFile, 'path' | 'raw'>[]>) {
+  // 历史目录可能不存在或只读。只枚举当前项目的直属旧任务，不加入允许写入的记录。
+  private async legacyTasks(dir: string) {
+    const directory = join(this.root, dir, 'TODO')
+    const files: SourceFile[] = []
+    try {
+      const stat = await info(directory)
+      if (!stat) return files
+      await checkDirectory(directory, stat)
+      for (const name of (await fs.readdir(directory)).sort()) {
+        const path = dir + '/TODO/' + name
+        const kind = projectRecord(path, dir)?.kind
+        if (kind !== 'todo' && kind !== 'legacy') continue
+        const file = await this.read(path)
+        if (file.path !== path) throw conflict()
+        files.push(file)
+      }
+      return files
+    } catch (error) {
+      if (codeOf(error) === 'ENOENT') throw conflict()
+      throw error
+    }
+  }
+
+  // 在一个队列操作内复核主页和各记录，项目进度、里程碑和历程都走这里。
+  projectFiles(homePath: string, version: string,
+    work: (home: SourceFile, read: ReadRecord, readLegacy: () => Promise<SourceFile[]>) => Promise<Pick<SourceFile, 'path' | 'raw'>[]>) {
     return this.run(async () => {
-      if (!homePath.endsWith('/' + projectHome)) throw denied()
-      const dir = homePath.slice(0, -projectHome.length - 1)
+      const dir = projectDirectory(homePath, this.projects)
+      if (!dir) throw denied()
       await this.checkPath(homePath)
       const home = await this.read(homePath)
-      if (home.path !== homePath || (version !== undefined && version !== home.version)) throw conflict()
+      if (home.path !== homePath || version !== home.version) throw conflict()
       if (home.readOnly) throw denied()
       const seen = new Map<string, SourceFile | undefined>([[homePath, home]])
       const read: ReadRecord = async path => {
         if (seen.has(path)) return seen.get(path)
-        if (!projectRecord(path, dir)) throw denied()
-        await this.checkPath(path, true)
+        const kind = projectRecord(path, dir)?.kind
+        if (kind !== 'progress' && kind !== 'stage' && kind !== 'history') throw denied()
+        await this.checkPath(path, kind !== 'progress')
         const current = await info(join(this.root, path)) ? await this.read(path) : undefined
         if (current?.readOnly || (current && current.path !== path)) throw denied()
         seen.set(path, current)
         return current
       }
-      const result = await work(home, read)
+      let legacy: SourceFile[] | undefined
+      const readLegacy = async () => legacy ??= await this.legacyTasks(dir)
+      const result = await work(home, read, readLegacy)
       if (!result.length || new Set(result.map(r => r.path)).size !== result.length) throw denied()
       const changes: Change[] = []
       for (const { path, raw } of result) {
@@ -392,9 +422,17 @@ export class VaultStorage {
         await this.checkPath(path)
         const previous = seen.get(path)
         if (previous?.raw !== raw) changes.push({ path, raw, previous })
+        else await this.unchanged(path, previous)
       }
       await this.checkHome({ path: homePath, version: home.version })
-      for (const file of await this.writeMany(changes, home)) seen.set(file.path, file)
+      const checkSources = async () => {
+        const previous = legacy
+        if (!previous) return
+        const current = await this.legacyTasks(dir)
+        if (previous.length !== current.length || current.some((file, i) =>
+          file.path !== previous[i].path || file.version !== previous[i].version)) throw conflict()
+      }
+      for (const file of await this.writeMany(changes, home, checkSources)) seen.set(file.path, file)
       return result.map(r => seen.get(r.path)!)
     })
   }
@@ -440,7 +478,7 @@ export class VaultStorage {
       const previous = await this.read(path)
       if (previous.path !== path || version !== previous.version) throw conflict()
       if (previous.readOnly) throw denied()
-      // 在同一写入队列内重读所属主页，避免旧页面在项目结束后继续改写子文档任务。
+      // 编辑项目记录原文也要复核主页，避免项目结束后继续改写子文档。
       let home: SourceFile | undefined
       if (homePath && homePath !== path) {
         await this.checkPath(homePath)
@@ -450,12 +488,12 @@ export class VaultStorage {
       validateText(raw)
       if (raw === previous.raw) return previous
       await this.checkPath(path)
-      return this.write(path, raw, previous)
+      return this.write(path, raw, previous, home)
     })
   }
 
-  private async write(path: string, raw: string, previous?: SourceFile) {
-    return (await this.writeMany([{ path, raw, previous }]))[0]
+  private async write(path: string, raw: string, previous?: SourceFile, home?: SourceFile) {
+    return (await this.writeMany([{ path, raw, previous }], home))[0]
   }
 
   private async unchanged(path: string, previous?: SourceFile) {
@@ -491,7 +529,7 @@ export class VaultStorage {
     }
   }
 
-  private async writeMany(changes: Change[], home?: SourceFile): Promise<SourceFile[]> {
+  private async writeMany(changes: Change[], home?: SourceFile, checkSources?: () => Promise<void>): Promise<SourceFile[]> {
     if (!changes.length) return []
     for (const { path, previous } of changes) await this.unchanged(path, previous)
     const id = new Date().toISOString().replaceAll(':', '-') + '-' + randomUUID()
@@ -512,7 +550,7 @@ export class VaultStorage {
     await fs.writeFile(pending, JSON.stringify(records.length === 1 ? records[0] : { files: records }), options)
 
     // 全部备份、暂存和复核成功后再依次发布。若在两个文件之间中断，保留标记和备份，
-    // 让下一次扫描暂停写入。跨日移动时调用方把目标放在第一位，保证任务始终有副本。
+    // 让下一次扫描暂停写入。
     let published = false
     try {
       for (const item of items) {
@@ -527,6 +565,7 @@ export class VaultStorage {
         await fs.writeFile(temp, raw, { ...options, mode })
         item.staged = true
       }
+      await checkSources?.()
       const replace = items.length === 1 && items[0].previous && items[0].path.endsWith('/' + canvasFile)
       if (home && !replace) await this.unchanged(home.path, home)
       if (items.length > 1) for (const item of items) await this.unchanged(item.path, item.previous)
@@ -536,7 +575,7 @@ export class VaultStorage {
           await this.replaceCanvas(temp, file, raw, previous, home)
         } else {
           await this.unchanged(path, previous)
-          // 外部编辑器不使用工作台的队列。删除来源行前再确认刚写入的目标仍然有效。
+          // 外部编辑器不使用工作台的队列。继续发布前再确认已写入的文件仍然有效。
           for (const saved of results) await this.unchanged(saved.path, saved)
           if (previous) await fs.rename(temp, file)
           else await fs.link(temp, file)
