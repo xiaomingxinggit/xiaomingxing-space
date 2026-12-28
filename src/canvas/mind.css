@@ -1,0 +1,55 @@
+.wb-palette-side .wb-palette-content[data-palette=mind] {
+  width: 236px;
+  padding: 12px 15px 16px;
+  gap: 14px;
+}
+.wb-mind-choices > div {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-top: 8px;
+  gap: 12px;
+}
+.wb-mind-choices button {
+  aspect-ratio: 4 / 3;
+  border: 1px solid var(--wb-border);
+  background: var(--wb-pane);
+  touch-action: pan-y;
+}
+.wb-mind-choices button:is(:hover, [aria-pressed=true]) { border-color: var(--wb-blue); }
+.wb-mind-choices svg { color: #5281ee; width: 83%; pointer-events: none; }
+.wb-mind-choices path { opacity: .64; }
+.wb-mind-choices path + path { opacity: .83; }
+:root.dark .wb-mind-choices svg { color: var(--wb-blue); }
+.wb-menu.wb-styles:has(.wb-mind-options) {
+  width: 140px;
+  max-height: calc(100dvh - 16px);
+  padding: 10px;
+}
+.wb-mind-options h3 { margin: 0 5px 4px; color: var(--wb-muted); font-size: 12px; font-weight: 400; line-height: 20px; }
+.wb-mind-options section + section { margin-top: 10px; }
+.wb-mind-options section > div { display: flex; gap: 5px; }
+.wb-menu .wb-mind-options button { width: 36px; height: 32px; justify-content: center; padding: 4px; }
+.wb-mind-options svg { width: 24px; height: 24px; }
+.wb-mind-options section:last-child svg { width: 20px; height: 20px; }
+.wb-node-text[data-described], .wb-editing[data-inline][data-described] {
+  line-height: 1.5;
+  white-space: break-spaces;
+  overflow-wrap: anywhere;
+}
+.wb-description-text {
+  display: block;
+  margin-top: 6px;
+  border-left: 2px solid #8f959e;
+  padding-left: 8px;
+  min-height: 1.5em;
+  opacity: .55;
+}
+.wb-viewport [data-empty-topic]::before { content: '输入文本'; opacity: .42; }
+.wb-mind-drop, .wb-mind-drop > div { position: absolute; color: var(--wb-blue); pointer-events: none; }
+.wb-mind-drop { top: 0; left: 0; width: 1px; height: 1px; }
+.wb-mind-drop svg { position: absolute; overflow: visible; }
+.wb-mind-drop > div {
+  border-radius: 5px;
+  outline: calc(1.5px * var(--inv)) dashed currentColor;
+  background: #3370ff12;
+}

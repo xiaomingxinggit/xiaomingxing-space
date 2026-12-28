@@ -11,7 +11,7 @@ export function property(raw: string, key: string) {
   }
 }
 
-export function updateProperty(raw: string, key: 'mode' | 'status', value: string) {
+export function updateProperty(raw: string, key: 'mode' | 'status' | 'due', value: string) {
   const eol = raw.includes('\r\n') ? '\r\n' : '\n'
   const bom = raw.startsWith('\uFEFF') ? '\uFEFF' : ''
   const text = raw.slice(bom.length)
@@ -127,11 +127,82 @@ export function updateSection(raw: string, title: string, value: string, append 
   return (start ? lines.slice(0, start).join('\n').replace(/\r$/, '') + nl : '') + text + lines.slice(end).join('\n')
 }
 
+// 日记正文由用户维护。只插入新的一行，保留后续章节、空行和原有标题写法。
+export function appendDailyTodo(raw: string, task: string) {
+  const bom = raw.startsWith('\uFEFF') ? '\uFEFF' : ''
+  const text = raw.slice(bom.length)
+  const { lines, headings, nl, unsafe } = structure(text)
+  const sections = headings.filter(h => /^## to[ \t]*do$/i.test(h.title))
+  if (unsafe || sections.length > 1) throw new Error('请检查 TODO 标题、属性、代码块和注释，原文已保留。')
+  const line = task.trimEnd() + nl
+  if (!sections.length) {
+    const gap = !text || text.endsWith(nl + nl) ? '' : text.endsWith('\n') ? nl : nl + nl
+    return raw + gap + '## TODO' + nl + line
+  }
+  const start = sections[0].at + 1
+  let end = headings.find(h => h.at >= start)?.at ?? lines.length
+  while (end > start && !lines[end - 1].trim()) end--
+  const before = lines.slice(0, end).join('\n')
+  return bom + before + (before.endsWith('\r') ? '\n' : nl) + line + lines.slice(end).join('\n')
+}
+
+// 在 Obsidian 手写的任务可省略行内日期。二级日期标题只作用于当前段落。
+export function projectTaskDates(raw: string, tasks: { line: number; date?: string }[]) {
+  const { headings } = structure(raw.replace(/^\uFEFF/, ''))
+  let i = 0
+  let date: string | undefined
+  for (const task of tasks) {
+    while (i < headings.length && headings[i].at < task.line - 1) {
+      const title = headings[i++].title
+      const day = title.startsWith('## ') && title.slice(3)
+      date = validDay(day) ? day : undefined
+    }
+    if (date) task.date ??= date
+  }
+}
+
+export function managedTaskBlock(line: string) {
+  return /^- \[[ xX]\] .+ (\^space-[a-f0-9]{12})[ \t]*\r?$/.exec(line)?.[1]
+}
+
+// 块号只在正文行末或单独成行时定义。链接、围栏代码和较长块号的前缀都是合法正文。
+export function hasBlock(raw: string, block: string, exceptLine?: number) {
+  const { lines, body, headings } = structure(raw.replace(/^\uFEFF/, ''))
+  const matches = (i: number) => i + 1 !== exceptLine && /(?:^|\s)(\^[a-zA-Z0-9-]+)\s*$/.exec(lines[i])?.[1] === block
+  for (const i of body) if (matches(i)) return true
+  return headings.some(h => matches(h.at))
+}
+
+// 只重排工作台创建的单行任务，保留块标识及原来文件中的其他内容。
+export function reviseProjectTodo(raw: string, line: number, text: string, moving: boolean) {
+  const bom = raw.startsWith('\uFEFF') ? '\uFEFF' : ''
+  const { headings, lines, unsafe } = structure(raw.slice(bom.length))
+  const row = line - 1
+  const block = managedTaskBlock(lines[row] ?? '')
+  if (unsafe || !block || hasBlock(raw, block, line)) {
+    throw new Error('任务所在段落或块标识已改变，请直接编辑原文。')
+  }
+  const replacement = text.trimEnd() + ' ' + block
+  if (moving) {
+    const end = headings.find(h => h.at > row)?.at ?? lines.length
+    const following = lines.slice(row + 1, end).find(s => s.trim())
+    if (following && !/^(?:[-*+]|\d+[.)])\s+/.test(following)) {
+      throw new Error('任务下面有子项或正文，请在原文中一起调整排期。')
+    }
+    lines.splice(row, 1)
+  } else {
+    lines[row] = replacement + (lines[row].endsWith('\r') ? '\r' : '')
+  }
+  return { source: bom + lines.join('\n'), replacement, block }
+}
+
 export function lifecycle(raw: string) {
   const pattern = /^- (\d{4}-\d{2}-\d{2}) · (进行中|已暂停|已完成|已终止|进展|达成里程碑|恢复里程碑)(?: · (.+))?$/
-  return records(raw, '项目历程', pattern).rows.map(({ match }) => ({
-    date: match[1], status: match[2], reason: match[3] ?? '',
-  })).reverse()
+  return records(raw, '项目历程', pattern).rows.map(({ match, at }) => {
+    const text = match[3] ?? ''
+    const link = match[2].endsWith('里程碑') ? / \[里程碑原文\]\(<\.\.\/里程碑\/[^/<>\r\n]+\.md>\)$/.exec(text) : null
+    return { date: match[1], status: match[2], reason: text.slice(0, link?.index), stageLink: link?.[0], line: at + 1 }
+  }).reverse()
 }
 
 export type Milestone = { name: string; date: string; done: boolean }
@@ -143,7 +214,31 @@ export function milestones(raw: string): Milestone[] {
   }))
 }
 
-export function editMilestone(raw: string, milestone: Milestone, day: string, index?: number) {
+export function milestoneDocument(milestone: Milestone, original?: string) {
+  const name = milestone.name.trim()
+  const { date, done } = milestone
+  if (!name || /[\x00-\x1f]/.test(name) || openComment(name) || (date && !validDay(date))) {
+    throw new Error('请检查里程碑名称和目标日期。')
+  }
+  const status = done ? 'done' : 'pending'
+  if (original === undefined) {
+    return ['---', 'type: milestone', 'status: ' + status, 'due: ' + (date || 'null'), '---', '', '# ' + name, ''].join('\n')
+  }
+  const next = updateProperty(updateProperty(original, 'status', status), 'due', date || 'null')
+  const { headings, lines, nl, unsafe } = structure(next)
+  const titles = headings.filter(h => h.title.startsWith('# '))
+  if (unsafe || titles.length > 1) throw new Error('请在原文中检查里程碑的标题和内容。')
+  const title = titles[0]
+  if (!title) {
+    const end = lines.findIndex((s, i) => i && /^(---|\.\.\.)\s*$/.test(s))
+    lines.splice(end + 1, 0, '# ' + name + (nl === '\r\n' ? '\r' : ''))
+  } else if (title.title !== '# ' + name) {
+    lines[title.at] = '# ' + name + (lines[title.at].endsWith('\r') ? '\r' : '')
+  }
+  return lines.join('\n')
+}
+
+export function editMilestone(raw: string, milestone: Milestone, day: string, index?: number, record = true) {
   const { name, date, done } = milestone
   if (!name.trim() || /[\r\n]/.test(name) || (date && !validDay(date))) throw new Error('请检查里程碑名称和目标日期。')
   const line = '- ' + (done ? '已达成' : '待达成') + ' · ' + (date || '未定') + ' · ' + name.trim()
@@ -153,7 +248,7 @@ export function editMilestone(raw: string, milestone: Milestone, day: string, in
   if (!row || duplicate || unsafe || structure(line).unsafe) throw new Error('请检查里程碑内容和标题，原文已保留。')
   lines[row.at] = line + (lines[row.at].endsWith('\r') ? '\r' : '')
   const next = lines.join('\n')
-  if ((row.match[1] === '已达成') === done) return next
+  if (!record || (row.match[1] === '已达成') === done) return next
   const event = done ? '达成里程碑' : '恢复里程碑'
   return updateSection(next, '项目历程', '- ' + day + ' · ' + event + ' · ' + name.trim(), true)
 }

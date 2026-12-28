@@ -5,15 +5,14 @@ import { AttachmentPreview, AttachmentRow, useAttachmentInput } from './Attachme
 import { Icon } from './Icon'
 import { ProjectProgress } from './ProjectProgress'
 import { Progress, ProjectOverview, type ProjectDraft, type ProjectTools } from './ProjectOverview'
-import { FileRow } from './Views'
 import { fileColor, obsidianUrl, when, type Actions, type Write } from './workspace'
 import type { Upload } from './useVault'
 import './projects.css'
 
 type Props = {
   vault: Snapshot; projects: Project[]; path: string; actions: Actions; write: Write; upload: Upload
-  enter: (path: string) => void; board: (path: string) => void; addDocument: (home: Note) => void
-  busy: boolean; error: string
+  enter: (path: string) => void; board: (path: string) => void
+  busy: boolean; error: string; openCanvas: () => void
 }
 
 const filters = { all: '全部', ...projectStatuses }
@@ -23,7 +22,7 @@ const orders = { active: '进行中优先', milestone: '里程碑日期', recent
 const priority = (p: Project) => p.closed ? 2 : statusOf(p.home) === 'active' ? 0 : 1
 
 function ProjectCard({ project, today, enter, board }: { project: Project; today: string } & Pick<Props, 'enter' | 'board'>) {
-  const { home, updated, goal, documents, attachments } = project
+  const { home, updated, goal, attachments } = project
   const status = statusOf(home)
   const next = project.nextMilestone
   const end = project.closed && project.history.find(h => h.status === '已完成' || h.status === '已终止')
@@ -44,38 +43,32 @@ function ProjectCard({ project, today, enter, board }: { project: Project; today
       </time>}
     </span>}
     <span className="project-card-foot">
-      {project.dir ? <><Icon name="file" />{documents.length} 份资料<Icon name="attachments" />{attachments.length} 个附件</> : '单文件'}
+      {project.dir ? <><Icon name="attachments" />{attachments.length} 个附件</> : '单文件'}
       <time title={new Date(updated).toLocaleString()}>{when(updated)}</time>
     </span>
   </article>
 }
 
 function ProjectPanel(props: Props & ProjectTools) {
-  const { project, vault, actions, upload, enter, addDocument } = props
-  const { home, dir, documents, attachments } = project
+  const { project, vault, actions, upload, enter } = props
+  const { home, dir, attachments } = project
   const locked = actions.disabled || home.readOnly
   const [preview, setPreview] = useState<Attachment>()
-  const { button, drop } = useAttachmentInput(upload, locked, home)
+  const { button, drop } = useAttachmentInput(upload, locked || project.closed, home)
   return <section className={'project-panel ' + fileColor(home)} aria-label="项目管理">
     <div className="project-back">
       <button onClick={() => enter('')}><Icon name="left" />全部项目</button>
-      <a href={obsidianUrl(vault.name, home.path)}>在 Obsidian 中打开<Icon name="arrow" /></a>
+      <div className="project-links">
+        {dir && <button className="canvas-link" onClick={props.openCanvas}><Icon name="edit" />项目画板</button>}
+        <a href={obsidianUrl(vault.name, home.path)}>在 Obsidian 中打开<Icon name="arrow" /></a>
+      </div>
     </div>
     <ProjectOverview {...props} />
     {dir ? <div className="project-columns">
       <div className="project-primary">
         <ProjectProgress {...props} today={vault.today} />
       </div>
-      <div className="project-resources">
-        <section className="card project-docs">
-          <div className="project-head">
-            <h2><Icon name="file" />项目资料<small>{documents.length}</small></h2>
-            <button className="asset-add" disabled={locked} onClick={() => addDocument(home)}><Icon name="plus" />新建资料</button>
-          </div>
-          {documents.length ? <div className="project-rows">
-            {documents.map(file => <FileRow key={file.path} file={file} open={actions.open} />)}
-          </div> : <p className="project-quiet">记录方案和会议纪要</p>}
-        </section>
+      <div className="project-files">
         <section className="card project-attachments" {...drop}>
           <div className="project-head">
             <h2><Icon name="attachments" />项目附件<small>{attachments.length}</small></h2>
@@ -176,7 +169,7 @@ export function Projects(props: Props) {
     </> : <div className="card project-blank">
       <ProjectArt />
       <h2>还没有项目</h2>
-      <p>新建项目后，主页、资料和附件会放在同一个文件夹里。</p>
+      <p>每个项目都有独立的画板，上传的文件统一存入项目附件。</p>
       <button className="primary" disabled={actions.disabled} onClick={() => actions.create('projects')}>
         <Icon name="plus" />创建第一个项目
       </button>

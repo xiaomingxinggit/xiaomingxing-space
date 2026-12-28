@@ -203,6 +203,8 @@ kbd {
 .navrow.active .ico { color: inherit; stroke-width: 2; }
 .navrow small {
   margin-left: auto;
+  padding: 0 5px;
+  font-variant-numeric: tabular-nums;
   font-size: 12px;
   border-radius: 6px;
   line-height: 20px;
@@ -211,6 +213,7 @@ kbd {
   background: var(--soft);
   color: var(--sub);
 }
+.navrow.active small { background: var(--paper); color: var(--blue); }
 .pins { border-top: 1px solid var(--line); margin: 18px 4px 22px; padding-top: 20px; }
 .pins h3 {
   font-size: 12px;
@@ -969,6 +972,7 @@ pre span { display: block; padding: 0 16px; }
 .results { padding: 10px 20px 16px; max-height: 52vh; overflow: auto; }
 .searchcaption { font-size: 12px; color: var(--muted); margin: 6px 0 11px; }
 #toast {
+  pointer-events: none;
   position: fixed;
   z-index: 15;
   bottom: 32px;
@@ -1180,3 +1184,7 @@ body:has(#splash) { overflow: hidden; }
 @media (prefers-reduced-motion: reduce) {
   *, *:before, *:after { animation: none !important; transition: none !important; }
 }
+
+#shell.canvas-shell #side, #shell.canvas-shell #bar { display: none; }
+#shell.canvas-shell #right { margin-left: 0; }
+#shell.canvas-shell #body { max-width: none; padding: 0; }

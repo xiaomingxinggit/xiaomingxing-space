@@ -1,0 +1,87 @@
+.wb-help {
+  --wb-icon: 17px;
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: min(314px, 100vw);
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  background: var(--wb-pane);
+  border-left: 1px solid var(--wb-border);
+  box-shadow: -4px 0 18px #1f232906;
+  font-size: 14px;
+  touch-action: pan-y;
+}
+.wb-help header {
+  height: 56px;
+  flex: none;
+  display: flex;
+  padding: 0 16px 0 24px;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--wb-border);
+}
+.wb-help h2 { font-size: 16px; font-weight: 500; }
+.wb-help header button { width: 28px; height: 28px; }
+.wb-help label {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 8px;
+  color: var(--wb-muted);
+  border-radius: 6px;
+  background: var(--wb-hover);
+  margin: 16px 23px 2px;
+  padding: 0 10px;
+  height: 32px;
+}
+.wb-help label:focus-within { box-shadow: 0 0 0 1px var(--wb-blue); }
+.wb-help label input {
+  color: var(--wb-ink);
+  min-width: 0;
+  width: 100%;
+  font-size: inherit;
+  user-select: text;
+  background: none;
+  border: 0;
+  outline: 0;
+}
+.wb-help-body {
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 24px 22px;
+  scrollbar-width: thin;
+  user-select: text;
+}
+.wb-help-body p { margin-top: 18px; color: var(--wb-muted); }
+.wb-help-body h3 { padding: 18px 0 7px; font-size: 15px; font-weight: 500; }
+.wb-help-body h3 button { font: inherit; scroll-margin-top: 14px; }
+.wb-help-body dl div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 9px;
+  min-height: 40px;
+  padding: 7px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--wb-border) 66%, transparent);
+}
+.wb-help-body dt { max-width: 50%; }
+.wb-help-body dd { margin: 0; text-align: right; max-width: 60%; }
+.wb-help .wb-help-body kbd {
+  line-height: 1.6;
+  font-family: inherit;
+  font-size: 12px;
+  color: color-mix(in srgb, var(--wb-ink) 75%, var(--wb-muted));
+  border: 0;
+  padding: 0;
+  background: none;
+}
+.wb-help-shade { display: none; }
+@media (min-width: 941px) {
+  .whiteboard[data-help] { --wb-side: 314px; }
+}
+@media (max-width: 940px) {
+  .wb-help-shade { display: block; position: absolute; inset: 0; background: #18203924; z-index: 9; }
+  .wb-help label input { font-size: 16px; }
+}

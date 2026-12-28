@@ -4,24 +4,39 @@ import type { Stats } from 'node:fs'
 import * as fs from 'node:fs/promises'
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { Readable } from 'node:stream'
+import { setTimeout as delay } from 'node:timers/promises'
+import { promisify } from 'node:util'
+import { gzip } from 'node:zlib'
 import type { Attachment, SourceFile } from '../shared/vault'
-import { projectHome } from '../shared/projects.ts'
+import { isProjectAttachment, projectDirectory, projectHome } from '../shared/projects.ts'
+import { projectFolders, projectRecord } from '../shared/project-files.ts'
+import { canvasFile } from '../shared/canvas-format.ts'
 
 export type AssetInfo = Omit<Attachment, 'id'>
-type HomeVersion = Pick<SourceFile, 'path' | 'version'>
+type HomeVersion = Pick<SourceFile, 'path' | 'version'> & { check?: (home: SourceFile) => void }
+type Change = { path: string; raw: string; previous?: SourceFile }
+export type ReadRecord = (path: string) => Promise<SourceFile | undefined>
 
 export class StorageError extends Error {
-  constructor(readonly status: 400 | 403 | 409 | 503, message: string) {
+  constructor(readonly status: 400 | 403 | 409 | 423 | 503, message: string) {
     super(message)
   }
 }
 
-const conflict = () => new StorageError(409, '文件已被修改、移走或删除，请刷新并核对原文。')
+export const conflict = () => new StorageError(409, '文件已被修改、移走或删除，请刷新并核对原文。')
+export function validate<T>(fn: () => T) {
+  try {
+    return fn()
+  } catch (error) {
+    throw new StorageError(400, error instanceof Error ? error.message : '请检查输入内容')
+  }
+}
 const denied = () => new StorageError(403, '无法安全访问此路径，请检查只读设置、链接和目录权限。')
+const compress = promisify(gzip)
 const interrupted = '检测到中断的写入，请核对原件、库外备份和临时文件后再恢复写入。'
 const hash = (raw: string) => createHash('sha256').update(raw).digest('hex')
 const codeOf = (error: unknown) => (error as NodeJS.ErrnoException)?.code
-const safeName = (name: string) => !!name && !/^[.]|[. ]$|[<>:"/\\|?*\x00-\x1f\ud800-\udfff]/u.test(name)
+export const safeName = (name: string) => !!name && !/^[.]|[. ]$|[<>:"/\\|?*\x00-\x1f\ud800-\udfff]/u.test(name)
   && !/^(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]|conin\$|conout\$) *(?:\.|$)/i.test(name)
   && !/^(?:\$recycle\.bin|recycler|recycled|回收站)$/i.test(name)
 
@@ -29,6 +44,22 @@ function validateText(raw: string) {
   if (/[\0\ud800-\udfff]/u.test(raw)) {
     throw new StorageError(400, '内容包含空字符或无法保存为 UTF-8 的字符。')
   }
+}
+
+const textLimit = 4 * 1024 * 1024
+
+export async function readText(source: Readable) {
+  const buffers: Buffer[] = []
+  let size = 0
+  for await (const chunk of source) {
+    const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+    size += bytes.length
+    if (size > textLimit) throw new StorageError(400, '本次提交超过 4 MB，请在 Obsidian 中编辑。')
+    buffers.push(bytes)
+  }
+  const data = Buffer.concat(buffers)
+  if (!isUtf8(data) || data.includes(0)) throw new StorageError(400, '请提交不含空字符的 UTF-8 文本。')
+  return data.toString('utf8')
 }
 
 async function info(file: string) {
@@ -53,7 +84,7 @@ export class VaultStorage {
   private queue = Promise.resolve()
   private unfinished?: boolean
 
-  constructor(private root: string, private backupRoot: string) {
+  constructor(private root: string, private backupRoot: string, private projects: string) {
     this.root = resolve(root)
     this.backupRoot = resolve(backupRoot)
   }
@@ -137,7 +168,11 @@ export class VaultStorage {
             const canWrite = await checkDirectory(dir, await fs.lstat(dir))
             await visit(path, readOnly || !canWrite)
           } else if (item.isFile() && /\.md$/i.test(path)) {
-            files.push(await this.read(path, readOnly))
+            const file = await this.read(path, readOnly)
+            files.push(file)
+            if (isProjectAttachment(path, this.projects)) {
+              attachments.push({ path, size: Buffer.byteLength(file.raw), mtime: file.mtime })
+            }
           } else if (item.isFile()) {
             const { size, mtimeMs } = await this.assetStat(path)
             attachments.push({ path, size, mtime: mtimeMs })
@@ -188,10 +223,39 @@ export class VaultStorage {
     const home = await this.read(project.path)
     if (home.path !== project.path || home.version !== project.version) throw conflict()
     if (home.readOnly) throw denied()
+    if (typeof project.check === 'function') project.check(home)
+  }
+
+  // 浏览和保存共用项目内的固定路径。不接收客户端指定的画板文件名。
+  projectCanvas(homePath: string, save?: {
+    homeVersion: string; version: string | null; raw: string
+    check: (home: SourceFile, previous?: SourceFile) => void
+  }) {
+    return this.run(async () => {
+      const names = homePath.split('/')
+      if (!names.every(safeName) || names.pop() !== projectHome) throw denied()
+      const home = await this.read(homePath)
+      if (home.path !== homePath) throw conflict()
+      const path = [...names, canvasFile].join('/')
+      const existing = await info(join(this.root, path))
+      if ((existing && existing.size > textLimit) || (save && Buffer.byteLength(save.raw) > textLimit)) {
+        throw new StorageError(400, '画板超过 4 MB，已保留原文件。')
+      }
+      const previous = existing ? await this.read(path) : undefined
+      if (previous && previous.path !== path) throw conflict()
+      if (!save) return { home, file: previous }
+      if ((previous?.version ?? null) !== save.version || home.version !== save.homeVersion) throw conflict()
+      if (previous?.readOnly) throw denied()
+      save.check(home, previous)
+      validateText(save.raw)
+      await this.checkHome({ path: homePath, version: save.homeVersion })
+      const file = previous?.raw === save.raw ? previous : (await this.writeMany([{ path, raw: save.raw, previous }], home))[0]
+      return { home, file }
+    })
   }
 
   private async assetStat(path: string) {
-    if (!path.split('/').every(safeName) || /\.md$/i.test(path)) throw denied()
+    if (!path.split('/').every(safeName) || (/\.md$/i.test(path) && !isProjectAttachment(path, this.projects))) throw denied()
     const file = join(this.root, path)
     const stat = await info(file)
     if (!stat) throw conflict()
@@ -217,9 +281,14 @@ export class VaultStorage {
 
   upload(name: string, source: Readable, project?: HomeVersion) {
     return this.run(async () => {
-      if (!safeName(name) || /\.md$/i.test(name)) throw new StorageError(400, '请选择有效的非 Markdown 附件。')
+      const markdown = /\.md$/i.test(name)
+      if (!safeName(name) || (markdown && !project)) throw new StorageError(400, '请选择有效的附件，Markdown 只可上传到项目附件。')
+      const folder = project && projectDirectory(project.path, this.projects)
+      if (project && !folder) throw new StorageError(400, '请选择项目文件夹。')
+      // Markdown 需要能被全文检索。其他附件（包括大视频）直接流式写入暂存文件。
+      const data = markdown ? await readText(source) : source
       if (project) await this.checkHome(project)
-      const parts = project ? [...project.path.split('/').slice(0, -1), '附件'] : ['_Attachments']
+      const parts = folder ? [...folder.split('/'), '附件'] : ['_Attachments']
       const dir = await this.writableFolder(parts, true)
       const temp = join(dir, '.xiaomingxing-' + randomUUID() + '.tmp')
       const handle = await fs.open(temp, 'wx')
@@ -230,7 +299,7 @@ export class VaultStorage {
         return original.dev === stat.dev && original.ino === stat.ino
       }
       try {
-        await handle.writeFile(source)
+        await handle.writeFile(data)
         await handle.sync()
         // 流式上传可能耗时较长，发布前重新核对主页和暂存文件。
         if (project) await this.checkHome(project)
@@ -275,8 +344,7 @@ export class VaultStorage {
       await fs.mkdir(staging)
       let published = false
       try {
-        await fs.mkdir(join(staging, '资料'))
-        await fs.mkdir(join(staging, '附件'))
+        for (const part of projectFolders) await fs.mkdir(join(staging, part))
         await fs.writeFile(join(staging, projectHome), raw, { flag: 'wx', flush: true })
         let candidate = name
         let suffix = 2
@@ -289,16 +357,51 @@ export class VaultStorage {
       } finally {
         if (!published) {
           await fs.unlink(join(staging, projectHome)).catch(() => {})
-          for (const part of ['资料', '附件', '']) await fs.rmdir(join(staging, part)).catch(() => {})
+          for (const part of [...projectFolders, '']) await fs.rmdir(join(staging, part)).catch(() => {})
         }
       }
     })
   }
 
-  create(path: string, raw: string, unique: boolean, project?: HomeVersion): Promise<SourceFile> {
+  // 在一个队列操作内读取并更新项目的多份文件，改期、状态变化和历程都走这里。
+  projectFiles(homePath: string, version: string | undefined,
+    work: (home: SourceFile, read: ReadRecord) => Promise<Pick<SourceFile, 'path' | 'raw'>[]>) {
+    return this.run(async () => {
+      if (!homePath.endsWith('/' + projectHome)) throw denied()
+      const dir = homePath.slice(0, -projectHome.length - 1)
+      await this.checkPath(homePath)
+      const home = await this.read(homePath)
+      if (home.path !== homePath || (version !== undefined && version !== home.version)) throw conflict()
+      if (home.readOnly) throw denied()
+      const seen = new Map<string, SourceFile | undefined>([[homePath, home]])
+      const read: ReadRecord = async path => {
+        if (seen.has(path)) return seen.get(path)
+        if (!projectRecord(path, dir)) throw denied()
+        await this.checkPath(path, true)
+        const current = await info(join(this.root, path)) ? await this.read(path) : undefined
+        if (current?.readOnly || (current && current.path !== path)) throw denied()
+        seen.set(path, current)
+        return current
+      }
+      const result = await work(home, read)
+      if (!result.length || new Set(result.map(r => r.path)).size !== result.length) throw denied()
+      const changes: Change[] = []
+      for (const { path, raw } of result) {
+        if (!seen.has(path)) throw denied()
+        validateText(raw)
+        await this.checkPath(path)
+        const previous = seen.get(path)
+        if (previous?.raw !== raw) changes.push({ path, raw, previous })
+      }
+      await this.checkHome({ path: homePath, version: home.version })
+      for (const file of await this.writeMany(changes, home)) seen.set(file.path, file)
+      return result.map(r => seen.get(r.path)!)
+    })
+  }
+
+  create(path: string, raw: string, unique: boolean): Promise<SourceFile> {
     return this.run(async () => {
       validateText(raw)
-      if (project) await this.checkHome(project)
       await this.checkPath(path, true)
       let target = path
       let suffix = 2
@@ -308,6 +411,26 @@ export class VaultStorage {
         target = path.slice(0, -3) + ' (' + suffix++ + ')' + path.slice(-3)
       }
       return this.write(target, raw)
+    })
+  }
+
+  // 在同一个队列操作中决定建档或追加。已有标准日记时只读取这一篇。
+  upsertDaily(path: string, initial: string, findAlternate: (files: SourceFile[]) => SourceFile | undefined,
+    append: (file: SourceFile) => string) {
+    return this.run(async () => {
+      let previous: SourceFile | undefined
+      if (await info(join(this.root, path))) {
+        await this.checkPath(path)
+        previous = await this.read(path)
+      } else {
+        previous = findAlternate((await this.inspect()).files)
+      }
+      if (previous?.readOnly) throw denied()
+      const target = previous?.path ?? path
+      const raw = previous ? append(previous) : initial
+      validateText(raw)
+      await this.checkPath(target, !previous)
+      return this.write(target, raw, previous)
     })
   }
 
@@ -332,46 +455,106 @@ export class VaultStorage {
   }
 
   private async write(path: string, raw: string, previous?: SourceFile) {
+    return (await this.writeMany([{ path, raw, previous }]))[0]
+  }
+
+  private async unchanged(path: string, previous?: SourceFile) {
     const file = join(this.root, path)
+    if (!await checkDirectory(dirname(file), await fs.lstat(dirname(file)))) throw denied()
+    if (!previous) {
+      if (await info(file)) throw conflict()
+      return
+    }
+    const current = await this.read(path)
+    if (current.path !== path || current.raw !== previous.raw) throw conflict()
+    if (current.readOnly) throw denied()
+  }
+
+  // Windows 上其他程序读取画板时，原子替换可能短暂被拒绝。只重试尚未发布的单个画板，
+  // 每次都重新检查原件、项目与暂存内容，不重复备份，也不绕过外部编辑冲突。
+  private async replaceCanvas(temp: string, file: string, raw: string, previous: SourceFile, home: SourceFile) {
+    const waits = [8, 14, 21, 31, 42, 58, 76, 96, 120, 150]
+    for (let i = 0; ; i++) {
+      try {
+        if (i > 0) {
+          const staged = await this.read(relative(this.root, temp))
+          if (staged.raw !== raw) throw new Error(interrupted)
+        }
+        await this.unchanged(home.path, home)
+        await this.unchanged(previous.path, previous)
+        return await fs.rename(temp, file)
+      } catch (error) {
+        if (!['EPERM', 'EBUSY', 'EACCES'].includes(codeOf(error) ?? '')) throw error
+        if (i === waits.length) throw new StorageError(423, '项目画板正被占用，草稿已保留。请稍后再次保存。')
+        await delay(waits[i])
+      }
+    }
+  }
+
+  private async writeMany(changes: Change[], home?: SourceFile): Promise<SourceFile[]> {
+    if (!changes.length) return []
+    for (const { path, previous } of changes) await this.unchanged(path, previous)
     const id = new Date().toISOString().replaceAll(':', '-') + '-' + randomUUID()
-    const temp = join(dirname(file), '.xiaomingxing-' + id + '.tmp')
     const pending = join(this.backupRoot, 'write.pending')
     const options = { flag: 'wx', flush: true, mode: 0o600 }
-    const record = { path, backup: previous && id, before: previous?.version, after: hash(raw) }
+    const items = changes.map(({ path, previous, raw }, i) => {
+      const file = join(this.root, path)
+      const temp = join(dirname(file), '.xiaomingxing-' + id + '-' + i + '.tmp')
+      // 笔迹和图形会让画板快速增长。仅对库外的大画板备份做无损压缩，保留每次写入前的版本。
+      const gzipBackup = path.endsWith('/' + canvasFile) && !!previous && Buffer.byteLength(previous.raw) >= 64 * 1024
+      return { path, previous, raw, file, temp, staged: false, gzipBackup }
+    })
+    const records = items.map(({ path, previous, raw, gzipBackup }) => ({
+      path, backup: previous && id, before: previous?.version, after: hash(raw),
+      ...(gzipBackup && { backupFile: path + '.gz' }),
+    }))
     await fs.mkdir(this.backupRoot, { recursive: true })
-    await fs.writeFile(pending, JSON.stringify(record), options)
+    await fs.writeFile(pending, JSON.stringify(records.length === 1 ? records[0] : { files: records }), options)
 
-    // 未知结果保留中断标记，禁止下一次写入自动覆盖。已知冲突只清理自己的暂存。
-    let staged = false
-    let committed = false
+    // 全部备份、暂存和复核成功后再依次发布。若在两个文件之间中断，保留标记和备份，
+    // 让下一次扫描暂停写入。跨日移动时调用方把目标放在第一位，保证任务始终有副本。
+    let published = false
     try {
-      if (previous) {
-        const backup = join(this.backupRoot, id, path)
-        await fs.mkdir(dirname(backup), { recursive: true })
-        await fs.writeFile(backup, previous.raw, options)
+      for (const item of items) {
+        const { file, previous, path, temp, raw } = item
+        if (previous) {
+          const backup = join(this.backupRoot, id, item.gzipBackup ? path + '.gz' : path)
+          await fs.mkdir(dirname(backup), { recursive: true })
+          const contents = item.gzipBackup ? await compress(previous.raw, { level: 1 }) : previous.raw
+          await fs.writeFile(backup, contents, options)
+        }
+        const mode = previous ? (await info(file))?.mode : 0o666
+        await fs.writeFile(temp, raw, { ...options, mode })
+        item.staged = true
       }
-      const mode = previous ? (await info(file))?.mode : 0o666
-      await fs.writeFile(temp, raw, { ...options, mode })
-      staged = true
-      if (previous) {
-        const current = await this.read(path)
-        if (current.path !== path || current.raw !== previous.raw) throw conflict()
-        if (current.readOnly) throw denied()
-        await fs.rename(temp, file)
-      } else {
-        // 若外部程序抢先创建同名文件，link 不会覆盖它。
-        await fs.link(temp, file)
+      const replace = items.length === 1 && items[0].previous && items[0].path.endsWith('/' + canvasFile)
+      if (home && !replace) await this.unchanged(home.path, home)
+      if (items.length > 1) for (const item of items) await this.unchanged(item.path, item.previous)
+      const results: SourceFile[] = []
+      for (const { path, file, previous, temp, raw } of items) {
+        if (replace && home && previous) {
+          await this.replaceCanvas(temp, file, raw, previous, home)
+        } else {
+          await this.unchanged(path, previous)
+          // 外部编辑器不使用工作台的队列。删除来源行前再确认刚写入的目标仍然有效。
+          for (const saved of results) await this.unchanged(saved.path, saved)
+          if (previous) await fs.rename(temp, file)
+          else await fs.link(temp, file)
+        }
+        published = true
+        if (!previous) await fs.unlink(temp)
+        const saved = await this.read(path)
+        if (saved.raw !== raw) throw new StorageError(503, interrupted)
+        results.push(saved)
       }
-      committed = true
-      if (!previous) await fs.unlink(temp)
-      const saved = await this.read(path)
-      if (saved.raw !== raw) throw new StorageError(503, interrupted)
+      // 多文件操作最后统一复核。任一文件在发布过程中改变，都要保留恢复记录。
+      if (results.length > 1) for (const saved of results) await this.unchanged(saved.path, saved)
       await fs.unlink(pending)
-      return saved
+      return results
     } catch (error) {
-      if (committed) throw new StorageError(503, interrupted)
-      if (error instanceof StorageError || (staged && codeOf(error) === 'EEXIST')) {
-        if (staged) await fs.unlink(temp)
+      if (published) throw new StorageError(503, interrupted)
+      if (error instanceof StorageError || (items.every(item => item.staged) && codeOf(error) === 'EEXIST')) {
+        for (const item of items) if (item.staged) await fs.unlink(item.temp)
         await fs.unlink(pending)
         throw error instanceof StorageError ? error : conflict()
       }

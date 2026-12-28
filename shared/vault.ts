@@ -60,11 +60,12 @@ export type Mutation =
   | { action: 'projectStatus'; path: string; version: string; status: ProjectStatus; reason?: string }
   | { action: 'projectInfo'; path: string; version: string; mode?: ProjectMode; goal?: string }
   | { action: 'projectProgress'; path: string; version: string; message: string }
-  | { action: 'milestone'; path: string; version: string; milestone: import('./project-markdown').Milestone; index?: number }
-  | { action: 'projectDocument'; path: string; version: string; title: string; body: string }
-  | { action: 'append'; path: string; version: string; title: string; state?: TaskState; day?: string }
+  | { action: 'milestone'; path: string; version: string; milestone: import('./project-markdown').Milestone; index?: number; record?: Pick<SourceFile, 'path' | 'version'> }
+  | { action: 'append'; path: string; version: string; title: string; state?: TaskState; day?: string | null; taskId?: string }
+  | { action: 'editProjectTask'; path: string; version: string; line: number; title: string; day: string | null; state: TaskState }
   | { action: 'move'; path: string; version: string; line: number; state: TaskState }
   | { action: 'toggle'; path: string; version: string; line: number; done: boolean }
+  | { action: 'deleteTask'; path: string; version: string; line: number }
   | { action: 'save'; path: string; version: string; raw: string }
 
 export interface Snapshot {

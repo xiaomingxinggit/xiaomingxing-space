@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Mutation, Note, Snapshot } from '../shared/vault'
 
-export type Upload = (files: File[], project?: Note) => Promise<boolean>
+export type Upload = (files: File[], project?: Note, onStored?: (path: string) => void) => Promise<boolean>
+export type Refresh = (force?: boolean) => Promise<Snapshot | undefined>
 
 export function useUnsaved(dirty: boolean) {
   useEffect(() => {
@@ -38,8 +39,8 @@ export function useVault() {
   const writing = useRef(false)
   const sequence = useRef(0)
   const scanning = useRef(false)
-  const refresh = useCallback(async () => {
-    if (writing.current || scanning.current) return
+  const refresh: Refresh = useCallback(async (force = false) => {
+    if (writing.current || (scanning.current && !force)) return
     scanning.current = true
     const id = ++sequence.current
     setPending(true)
@@ -48,6 +49,7 @@ export function useVault() {
       if (id !== sequence.current) return
       setVault(next)
       setScanError('')
+      return next
     } catch (e) {
       if (id === sequence.current) {
         setScanError(e instanceof TypeError ? '本地服务连接中断，未保存的内容仍保留在当前页面。' : (e as Error).message)
@@ -88,9 +90,11 @@ export function useVault() {
     setBusy(true)
     setError('')
     try {
-      const saved = await request<Note>(vault.token, mutation)
+      const { related = [], ...saved } = await request<Note & { related?: Note[] }>(vault.token, mutation)
+      const changes = [saved, ...related]
+      const paths = new Set(changes.map(file => file.path))
       setVault(current => current && ({
-        ...current, files: [saved, ...current.files.filter(f => f.path !== saved.path)],
+        ...current, files: [...changes, ...current.files.filter(f => !paths.has(f.path))],
       }))
       return saved
     } catch (e) {
@@ -104,7 +108,7 @@ export function useVault() {
     }
   }
 
-  const upload: Upload = async (files, project) => {
+  const upload: Upload = async (files, project, onStored) => {
     if (!files.length || writing.current || !vault || vault.readOnly || scanError || project?.readOnly) return false
     writing.current = true
     scanning.current = false
@@ -128,6 +132,7 @@ export function useVault() {
         if (!response.ok) throw new Error(result.error || '写入失败，请检查文件名及目录权限。')
         count++
         saved = result.path
+        onStored?.(saved)
       }
       setNotice(count === 1 ? '附件已存入 ' + saved : '已添加 ' + count + ' 个附件')
       return true
@@ -137,8 +142,9 @@ export function useVault() {
       return false
     } finally {
       writing.current = false
-      setBusy(false)
+      // 待附件列表可用后再解锁。画板要把本批上传的引用加入同一次操作的草稿。
       await refresh()
+      setBusy(false)
     }
   }
 

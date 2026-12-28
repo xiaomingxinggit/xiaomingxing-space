@@ -7,6 +7,7 @@ const id = process.env.SPACE_RUN_ID
 if (!id || !/^[0-9a-f-]{36}$/.test(id)) throw new Error('缺少隔离测试库')
 const root = join(tmpdir(), 'space-browser-' + id)
 const vault = join(root, 'Vault')
+const ordinary = join(vault, '摄影清单.md')
 const project = join(vault, '03_Projects', '摄影.md')
 const today = new Date().toLocaleDateString('sv-SE')
 const original = '\uFEFF# 摄影\r\n- [ ] 整理相册 📅 ' + today + '\r\n'
@@ -31,7 +32,7 @@ async function openTodo(page: Page) {
 }
 
 test('今日任务只展示三种状态的统计，不显示明细或任务操作', async ({ page }) => {
-  await writeFile(project, original + [
+  await writeFile(ordinary, original + [
     '- [ ] 调色 #看板/进行中 📅 ' + today,
     '- [x] 筛选 📅 ' + today,
     '- [x] 备份 📅 ' + today,
@@ -97,13 +98,13 @@ test('旧设计链接进入真实工作台，使用本地姓名，空库可直�
 })
 
 test('勾选写回 Markdown，重新载入后状态保留，外部变更后阻止覆盖', async ({ page }) => {
-  await writeFile(project, original)
+  await writeFile(ordinary, original)
   await open(page)
   await openTodo(page)
   const task = page.getByRole('checkbox', { name: '整理相册' })
   await task.click()
   await expect(task).toBeChecked()
-  expect(await readFile(project, 'utf8')).toBe(original.replace('[ ]', '[x]'))
+  expect(await readFile(ordinary, 'utf8')).toBe(original.replace('[ ]', '[x]'))
   await page.reload()
   await expect(task).toBeChecked()
   await page.getByRole('button', { name: '整理相册', exact: true }).click()
@@ -112,11 +113,11 @@ test('勾选写回 Markdown，重新载入后状态保留，外部变更后阻�
   await expect(dialog.getByRole('checkbox')).toHaveCount(0)
   await dialog.getByText('Markdown', { exact: true }).click()
   await dialog.getByRole('textbox').fill('本地草稿')
-  await writeFile(project, '# 外部更新')
+  await writeFile(ordinary, '# 外部更新')
   await dialog.getByRole('button', { name: '保存', exact: true }).click()
   await expect(dialog.getByRole('alert').first()).toBeVisible()
   await expect(dialog.getByRole('textbox')).toHaveValue('本地草稿')
-  expect(await readFile(project, 'utf8')).toBe('# 外部更新')
+  expect(await readFile(ordinary, 'utf8')).toBe('# 外部更新')
 })
 
 test('随手记写入收件箱，刷新后可搜索原文，重新扫描可见外部新文件', async ({ page }) => {
@@ -138,7 +139,7 @@ test('随手记写入收件箱，刷新后可搜索原文，重新扫描可见�
   await expect(page.getByRole('dialog')).toContainText('雨后的街道')
   await page.keyboard.press('Escape')
   await page.goto('/#home')
-  await writeFile(project, original)
+  await writeFile(ordinary, original)
   await page.getByRole('button', { name: '刷新资产库' }).click()
   await expect(page.getByRole('region', { name: '今日任务统计' })).toContainText('共 1 项')
 })
@@ -189,13 +190,13 @@ test('建立项目、追加任务、编辑日记，全部写入约定目录', as
   await page.getByRole('button', { name: '查看项目 TODO' }).click()
   await page.getByRole('button', { name: '新建任务', exact: true }).click()
   await dialog.getByRole('textbox', { name: '任务', exact: true }).fill('带相机')
-  await dialog.getByLabel('写入文件').selectOption(home)
+  await expect(dialog.getByLabel('写入文件')).toHaveCount(0)
   await dialog.getByText('添加到今天').click()
   await page.getByRole('checkbox', { name: '带相机' }).click()
   await expect(page.getByRole('checkbox', { name: '带相机' })).toBeChecked()
   await page.getByRole('button', { name: '返回项目' }).click()
   await expect(page.getByRole('region', { name: '项目管理' })).toContainText('1 / 1')
-  expect(await readFile(join(vault, home), 'utf8')).toContain('- [x] 带相机')
+  expect(await readFile(join(vault, '03_Projects/摄影/TODO', today + '.md'), 'utf8')).toContain('- [x] 带相机')
   await create('今日日记')
   const editor = dialog.getByLabel('Markdown 原文')
   await editor.fill((await editor.inputValue()) + '\n今天去拍照。')
@@ -240,7 +241,7 @@ test('普通内容统一进入收件箱，移入 Knowledge 后只在库中保留
 })
 
 test('库移走后旧内容持续标记为只读，恢复可用后可继续编辑', async ({ page }) => {
-  await writeFile(project, original)
+  await writeFile(ordinary, original)
   await open(page)
   await openTodo(page)
   const offline = join(root, 'Offline')
@@ -259,7 +260,7 @@ test('库移走后旧内容持续标记为只读，恢复可用后可继续编�
 
 test('工作台总览按真实资产统计，能查看当天更新、打开原文和进入未完成任务', async ({ page }) => {
   await writeFile(project, original + '- [x] 旧任务\n')
-  await writeFile(join(vault, '杂记.md'), '# 杂记\n- [ ] 整理资料')
+  await writeFile(join(vault, '杂记.md'), '# 杂记\n- [ ] 整理资料\n- [ ] 普通安排 📅 ' + today)
   await writeFile(join(vault, '日记.md'), '---\ntype: daily\n---\n# 今天')
   await writeFile(join(vault, '收藏.md'), '---\ntype: bookmark\n---\n# 参考网站')
   await open(page)
@@ -277,8 +278,9 @@ test('工作台总览按真实资产统计，能查看当天更新、打开原�
   await chart.getByRole('button', { name: '返回趋势图' }).click()
   await expect(bar).toBeVisible()
   await openTodo(page)
-  await page.getByRole('checkbox', { name: '整理相册' }).click()
-  await expect(page.getByRole('checkbox', { name: '整理相册' })).toBeChecked()
+  await expect(page.getByRole('checkbox', { name: '整理相册' })).toHaveCount(0)
+  await page.getByRole('checkbox', { name: '普通安排' }).click()
+  await expect(page.getByRole('checkbox', { name: '普通安排' })).toBeChecked()
   await page.goto('/#home')
   await expect(page.getByRole('region', { name: '今日任务统计' })).toContainText('100%')
   await summary.getByRole('button', { name: '未完成任务 1' }).click()
@@ -321,8 +323,8 @@ test('热力图默认显示最近 365 天，可用键盘查日期并打开当天
 test('隔天两次更新同一篇，热力图保留两天且每天只算一次', async ({ page }) => {
   const past = new Date()
   past.setDate(past.getDate() - 1)
-  await writeFile(project, original)
-  await utimes(project, past, past)
+  await writeFile(ordinary, original)
+  await utimes(ordinary, past, past)
   await open(page)
   const heat = page.getByRole('region', { name: '更新热力图' })
   const previous = heat.getByRole('button', { name: past.toLocaleDateString('sv-SE') + ' 更新 1 篇' })
@@ -365,7 +367,7 @@ test('看板支持按项目筛选、建卡、移动和刷新，列表共用原�
   expect(await readFile(project, 'utf8')).toBe(original.replace(' 📅', ' #看板/进行中 📅'))
   await doing.getByRole('button', { name: '添加到进行中' }).click()
   const dialog = page.getByRole('dialog')
-  await expect(dialog.getByLabel('写入文件')).toHaveValue('03_Projects/摄影.md')
+  await expect(dialog.getByLabel('写入文件')).toHaveCount(0)
   await dialog.getByRole('textbox', { name: '任务', exact: true }).fill('归档作品')
   await dialog.getByText('添加到今天').click()
   await expect(doing).toContainText('归档作品')
@@ -381,7 +383,7 @@ test('看板支持按项目筛选、建卡、移动和刷新，列表共用原�
 })
 
 test('首页待办数字打开看板，支持今天筛选、搜索和键盘打开卡片原文', async ({ page }) => {
-  await writeFile(project, original + '- [ ] 其他待办\n')
+  await writeFile(ordinary, original + '- [ ] 其他待办\n')
   await open(page)
   await page.getByRole('button', { name: /还有 1 项待办/ }).click()
   await expect(page.getByRole('heading', { name: 'TODO' })).toBeVisible()
@@ -393,7 +395,7 @@ test('首页待办数字打开看板，支持今天筛选、搜索和键盘打�
   await page.getByRole('searchbox', { name: '搜索任务' }).fill('相册')
   await expect(page.getByRole('article')).toHaveCount(1)
   await page.getByText('整理相册', { exact: true }).press('Enter')
-  await expect(page.getByRole('dialog')).toContainText('03_Projects/摄影.md')
+  await expect(page.getByRole('dialog')).toContainText('摄影清单.md')
 })
 
 test('随手记展开后仍可快捷保存', async ({ page }) => {

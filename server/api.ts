@@ -1,11 +1,15 @@
 import { randomBytes } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { basename, isAbsolute } from 'node:path'
-import type { Folders, Mutation, Snapshot } from '../shared/vault'
-import { addProgress, editMilestone, updateProperty, updateSection } from '../shared/project-markdown.ts'
-import { containingProjectFolder, isClosed, projectDirectory, projectHome, projectStatuses } from '../shared/projects.ts'
-import { changeProjectStatus, makeNote, moveTask, parseNote, toggleTask } from './markdown.ts'
-import { StorageError, VaultStorage } from './storage.ts'
+import type { Folders, Mutation, Note, Snapshot, SourceFile } from '../shared/vault'
+import { readCanvas, type CanvasState } from '../shared/canvas-format.ts'
+import { entryDate } from '../shared/daily.ts'
+import { addProgress, appendDailyTodo, editMilestone, updateProperty, updateSection } from '../shared/project-markdown.ts'
+import { containingProjectFolder, isClosed, isProjectAttachment, projectDirectory, projectHome, projectStatuses } from '../shared/projects.ts'
+import { changeProjectStatus, deleteTask, makeNote, moveTask, parseNote, taskLine, toggleTask } from './markdown.ts'
+import { readText, safeName, StorageError, validate, VaultStorage } from './storage.ts'
+import { projectRecord } from '../shared/project-files.ts'
+import { writeProject } from './project-actions.ts'
 import { Catalog, indexWarning, outside } from './catalog.ts'
 import { ActivityLog } from './activity.ts'
 import { AttachmentLibrary } from './attachments.ts'
@@ -30,32 +34,22 @@ function allowed(req: IncomingMessage, token: string, params: URLSearchParams) {
     && req.headers['content-type']?.split(';')[0] === (params.has('upload') ? 'application/octet-stream' : 'application/json')
 }
 
-function validate<T>(fn: () => T) {
+async function readBody(req: IncomingMessage): Promise<unknown> {
+  const raw = await readText(req)
   try {
-    return fn()
-  } catch (error) {
-    throw new StorageError(400, error instanceof Error ? error.message : '请检查输入内容')
+    return JSON.parse(raw)
+  } catch {
+    throw new StorageError(400, '请检查提交的文件和内容。')
   }
 }
 
 async function readMutation(req: IncomingMessage): Promise<Mutation> {
-  const buffers: Buffer[] = []
-  let size = 0
-  for await (const chunk of req) {
-    size += chunk.length
-    if (size > 4 * 1024 * 1024) throw new StorageError(400, '本次提交超过 4 MB，请在 Obsidian 中编辑。')
-    buffers.push(chunk)
-  }
+  const m = await readBody(req) as Mutation
   const bad = new StorageError(400, '请检查提交的文件和内容。')
-  let m: Mutation
-  try {
-    m = JSON.parse(Buffer.concat(buffers).toString())
-  } catch {
-    throw bad
-  }
   const validState = (state: unknown) => state === 'todo' || state === 'doing' || state === 'done'
   if (m?.action === 'create') {
     if (!m.input || typeof m.input.kind !== 'string') throw bad
+    if (m.input.day !== undefined && typeof m.input.day !== 'string') throw bad
     if (m.input.state !== undefined && !validState(m.input.state)) throw bad
     return m
   }
@@ -67,32 +61,69 @@ async function readMutation(req: IncomingMessage): Promise<Mutation> {
   if (m.action === 'projectProgress' && typeof m.message === 'string' && m.message.length <= 500) return m
   if (m.action === 'milestone' && typeof m.milestone?.name === 'string' && m.milestone.name.length <= 120
     && typeof m.milestone.date === 'string' && typeof m.milestone.done === 'boolean'
-    && (m.index === undefined ? !m.milestone.done : Number.isInteger(m.index) && m.index >= 0)) return m
-  if (m.action === 'projectDocument' && typeof m.title === 'string' && typeof m.body === 'string') return m
+    && (m.record !== undefined
+      ? m.index === undefined && typeof m.record?.path === 'string' && typeof m.record.version === 'string'
+      : m.index === undefined ? !m.milestone.done : Number.isInteger(m.index) && m.index >= 0)) return m
   if (m.action === 'toggle' && Number.isInteger(m.line) && typeof m.done === 'boolean') return m
+  if (m.action === 'deleteTask' && Number.isInteger(m.line) && m.line > 0) return m
+  if (m.action === 'editProjectTask' && Number.isInteger(m.line) && m.line > 0 && typeof m.title === 'string'
+    && (m.day === null || typeof m.day === 'string') && validState(m.state)) return m
   if (m.action === 'move' && Number.isInteger(m.line) && validState(m.state)) return m
-  if (m.action === 'append' && typeof m.title === 'string' && (m.state === undefined || validState(m.state))) return m
+  if (m.action === 'append' && typeof m.title === 'string' && (m.state === undefined || validState(m.state))
+    && (m.taskId === undefined || (typeof m.taskId === 'string' && /^[a-f0-9]{12}$/.test(m.taskId)))) return m
   if (m.action === 'save' && typeof m.raw === 'string' && !m.raw.includes('\0')) return m
   throw bad
+}
+
+function appendTask(before: Note, line: string) {
+  const { raw, path } = before
+  const eol = raw.includes('\r\n') ? '\r\n' : '\n'
+  const next = before.kind === 'daily' ? appendDailyTodo(raw, line)
+    : raw + (raw && !raw.endsWith('\n') ? eol : '') + line.replace(/\n/g, eol)
+  if (parseNote({ ...before, raw: next }, folders).tasks.length !== before.tasks.length + 1) {
+    throw new Error('任务未能写入，请先检查 Markdown 的代码块、注释或属性。')
+  }
+  return next
 }
 
 async function write(store: VaultStorage, m: Mutation, today: string) {
   if (m.action === 'create') {
     const { path, raw } = validate(() => makeNote(m.input, folders, today))
+    if (m.input.kind === 'tasks') {
+      return store.upsertDaily(path, raw, files => {
+        const matches = files.filter(f => !f.path.startsWith(folders.projects + '/') && entryDate(f.path) === today
+          && parseNote(f, folders).kind === 'daily')
+        if (matches.length > 1) throw new StorageError(409, '今天有多篇日记，请先将主日记放到 ' + path + '。')
+        return matches[0]
+      }, file => validate(() => {
+        const diary = parseNote(file, folders)
+        if (diary.kind !== 'daily') throw new Error('今日日记路径已被其他类型的文件占用，请先检查原文。')
+        return appendTask(diary, taskLine(m.input, today))
+      }))
+    }
     if (m.input.kind === 'projects') return store.createProject(path, raw)
     return store.create(path, raw, m.input.kind !== 'daily')
   }
-  if (m.action === 'projectDocument') {
-    const dir = projectDirectory(m.path, folders.projects)
-    if (!dir) throw new StorageError(400, '请选择有效的项目文件夹。')
-    const note = validate(() => makeNote({ kind: 'notes', title: m.title, body: m.body },
-      { ...folders, notes: dir + '/资料' }, today))
-    return store.create(note.path, note.raw, true, m)
+  const dir = projectDirectory(m.path, folders.projects)
+  const folder = containingProjectFolder(m.path, folders.projects)
+  const attachment = isProjectAttachment(m.path, folders.projects)
+  if (attachment && m.action !== 'save') throw new StorageError(400, '项目附件不能作为任务或项目记录修改。')
+  const managed = projectRecord(m.path, folder)
+  if (dir && (m.action === 'append' || m.action === 'milestone' || m.action === 'projectProgress' || m.action === 'projectStatus')) {
+    return writeProject(store, dir, m, today, folders)
   }
-  const isTask = m.action === 'toggle' || m.action === 'move' || m.action === 'append'
-  const folder = isTask && containingProjectFolder(m.path, folders.projects)
+  if (m.action === 'editProjectTask') {
+    if (!folder || !managed) throw new StorageError(400, '请选择项目 TODO 中的任务。')
+    return writeProject(store, folder, m, today, folders)
+  }
+  if ((m.action === 'append' && managed) || (m.action === 'milestone' && m.record)) {
+    throw new StorageError(400, '请通过项目主页新建项目记录。')
+  }
+  const isTask = m.action === 'toggle' || m.action === 'move' || m.action === 'append' || m.action === 'deleteTask'
   return store.update(m.path, m.version, (original, owner) => validate(() => {
     const eol = original.includes('\r\n') ? '\r\n' : '\n'
+    if ((managed || attachment) && (!owner || owner.readOnly)) throw new Error('项目主页已移走或只读，请重新检查。')
+    if (owner && isClosed(parseNote(owner, folders).status)) throw new Error('项目已结束，请先恢复为进行中。')
     if (m.action === 'save') {
       // textarea 会把 CRLF 标准化为 LF，编码标记和换行风格沿用原件。
       const bom = original.startsWith('\uFEFF') ? '\uFEFF' : ''
@@ -110,20 +141,48 @@ async function write(store: VaultStorage, m: Mutation, today: string) {
       if (m.action === 'projectProgress') return addProgress(original, m.message, today)
       return editMilestone(original, m.milestone, today, m.index)
     }
-    const project = owner ? parseNote(owner, folders) : before
-    if (project.kind === 'projects' && isClosed(project.status)) throw new Error('项目已结束，请先恢复为进行中。')
+    if (before.kind === 'projects' && isClosed(before.status)) throw new Error('项目已结束，请先恢复为进行中。')
     if (m.action === 'toggle') return toggleTask(original, m.line, m.done)
     if (m.action === 'move') return moveTask(original, m.line, m.state)
-    const { raw } = makeNote({ kind: 'tasks', title: m.title, state: m.state, day: m.day }, folders, today)
-    const separator = original && !original.endsWith('\n') ? eol : ''
-    const isHome = projectDirectory(m.path, folders.projects)
-    const next = isHome ? updateSection(original, '任务', raw, true) : original + separator + raw.replace(/\n/g, eol)
-    const note = parseNote({ raw: next, path: m.path, readOnly: false, version: '', mtime: 0 }, folders)
-    if (note.tasks.length !== before.tasks.length + 1) {
-      throw new Error('文件末尾处于代码块或属性区中，请先检查 Markdown。')
+    if (m.action === 'deleteTask') return deleteTask(original, m.line)
+    if (m.day === null) throw new Error('请选择计划日期。')
+    return appendTask(before, taskLine(m, today))
+  }), folder && (isTask || managed || attachment) ? folder + '/' + projectHome : undefined)
+}
+
+function checkProjectOpen(home: SourceFile) {
+  if (isClosed(parseNote(home, folders).status)) throw new StorageError(403, '项目已结束，请先恢复为进行中。')
+}
+
+async function canvasRequest(store: VaultStorage, path: string, req: IncomingMessage): Promise<CanvasState> {
+  if (!projectDirectory(path, folders.projects)) throw new StorageError(400, '请选择有效的项目文件夹。')
+  const parse = (raw: string) => validate(() => {
+    let source: unknown
+    try { source = JSON.parse(raw.replace(/^\uFEFF/, '')) } catch {
+      throw new Error('同名画板格式无法读取，原文件已保留。')
     }
-    return next
-  }), folder ? folder + '/' + projectHome : undefined)
+    return readCanvas(source, path, safeName)
+  })
+  let save
+  if (req.method === 'POST') {
+    const body = await readBody(req) as { homeVersion: string; version: string | null; document: unknown }
+    if (typeof body?.homeVersion !== 'string' || (body.version !== null && typeof body.version !== 'string')) {
+      throw new StorageError(400, '缺少画板版本。')
+    }
+    const raw = JSON.stringify(validate(() => readCanvas(body.document, path, safeName))) + '\n'
+    save = {
+      raw, homeVersion: body.homeVersion, version: body.version,
+      check(home: SourceFile, previous?: SourceFile) {
+        checkProjectOpen(home)
+        if (previous) parse(previous.raw)
+      },
+    }
+  }
+  const { file, home } = await store.projectCanvas(path, save)
+  return {
+    version: file?.version ?? null, document: file ? parse(file.raw) : { spaceBoard: 1, nodes: [], edges: [] },
+    readOnly: home.readOnly || !!file?.readOnly || isClosed(parseNote(home, folders).status),
+  }
 }
 
 export function validBackup(dir: string) {
@@ -132,7 +191,7 @@ export function validBackup(dir: string) {
 
 export function vaultHandler(root: string, backup: string, config: { indexDir: string; displayName: string }) {
   const token = randomBytes(32).toString('hex')
-  const store = root && isAbsolute(root) ? new VaultStorage(root, backup) : null
+  const store = root && isAbsolute(root) ? new VaultStorage(root, backup, folders.projects) : null
   const index = new Catalog(root, config.indexDir, folders)
   const updates = new ActivityLog(root, config.indexDir)
   const attachments = new AttachmentLibrary()
@@ -147,6 +206,11 @@ export function vaultHandler(root: string, backup: string, config: { indexDir: s
       if (!allowed(req, token, params)) throw new StorageError(403, '请在本机刷新工作台后重试。')
       if (!store) throw new StorageError(503, '请在 .env.local 中设置 SPACE_VAULT 的绝对路径并重启服务。')
       if (!validBackup(backup)) throw new StorageError(503, '请将 SPACE_BACKUP 设为仓库外的绝对路径。')
+      const canvas = params.get('canvas')
+      if (canvas !== null) {
+        if (params.size !== 1) throw new StorageError(400, '画板请求参数无效。')
+        return res.end(JSON.stringify(await canvasRequest(store, canvas, req)))
+      }
       const today = new Date().toLocaleDateString('sv-SE')
       if (req.method === 'GET') {
         const asset = params.get('asset')
@@ -177,17 +241,21 @@ export function vaultHandler(root: string, backup: string, config: { indexDir: s
         res.end(JSON.stringify(snapshot))
       } else if (params.has('upload')) {
         const path = params.get('project')
-        if (path !== null && !projectDirectory(path, folders.projects)) throw new StorageError(400, '请选择项目文件夹。')
-        const saved = await store.upload(params.get('upload')!, req, path ? { path, version: params.get('version') ?? '' } : undefined)
+        const version = params.get('version')
+        if (path === null ? params.size !== 1 : (params.size !== 3 || !version)) throw new StorageError(400, '附件请求参数无效。')
+        const project = path === null ? undefined : { path, version: version!, check: checkProjectOpen }
+        const saved = await store.upload(params.get('upload')!, req, project)
         res.end(JSON.stringify({ path: saved }))
       } else {
         const saved = await write(store, await readMutation(req), today)
+        const affected = Array.isArray(saved) ? saved : [saved]
         try {
-          updates.sync([saved], today, true)
+          updates.sync(affected, today, true)
         } catch {
           // 文件已保存，下一次完整扫描会重试记录并提示持续故障。
         }
-        res.end(JSON.stringify(index.update(saved)))
+        const [primary, ...related] = affected.map(file => index.update(file))
+        res.end(JSON.stringify(related.length ? { ...primary, related } : primary))
       }
     } catch (error) {
       if (res.headersSent || res.destroyed) return

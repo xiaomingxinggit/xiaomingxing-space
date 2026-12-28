@@ -3,10 +3,16 @@ import {
 } from 'node:fs/promises'
 import { writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
+import { gunzipSync } from 'node:zlib'
 import { Readable } from 'node:stream'
 import { join } from 'node:path'
-import { afterEach, beforeEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { VaultStorage } from '../server/storage'
+
+vi.mock('node:fs/promises', async importOriginal => {
+  const fs = await importOriginal<typeof import('node:fs/promises')>()
+  return { ...fs, rename: vi.fn(fs.rename), readFile: vi.fn(fs.readFile) }
+})
 
 let temp: string, vault: string, backups: string, storage: VaultStorage
 const original = '\uFEFF---\r\nfoo: 未知\r\n---\r\n  - [ ] 读书  '
@@ -16,7 +22,7 @@ beforeEach(async () => {
   vault = join(temp, 'Vault')
   backups = join(temp, 'backups')
   await mkdir(vault)
-  storage = new VaultStorage(vault, backups)
+  storage = new VaultStorage(vault, backups, '03_Projects')
 })
 
 afterEach(async () => {
@@ -98,7 +104,7 @@ it('备份路径在库内或经过指向库内的联接时只读，不写入库�
   await writeFile(join(vault, '原件.md'), original)
   await symlink(vault, backups, 'junction')
   for (const backup of [join(vault, '副本'), join(backups, '副本')]) {
-    const unsafe = new VaultStorage(vault, backup)
+    const unsafe = new VaultStorage(vault, backup, '03_Projects')
     const { files, readOnly, warnings } = await unsafe.scan()
     expect(readOnly).toBe(true)
     expect(warnings.join()).toContain('备份')
@@ -216,4 +222,203 @@ it('上传期间项目主页被外部编辑，发布前拒绝并移除本次上�
   await expect(storage.upload('样张.jpg', Readable.from(data()), project)).rejects.toMatchObject({ status: 409 })
   expect(await readdir(join(vault, '03_Projects/摄影/附件'))).toEqual([])
   expect(await readFile(join(vault, project.path), 'utf8')).toBe('外部变更')
+})
+
+it('接收 Markdown 附件期间项目被移走时，不在原路径重建空目录', async () => {
+  const home = await storage.createProject('03_Projects/摄影/项目主页.md', '原始')
+  const projects = join(vault, '03_Projects')
+  async function* content() {
+    yield Buffer.from('# ')
+    await rename(join(projects, '摄影'), join(projects, '移走'))
+    yield Buffer.from('说明')
+  }
+  await expect(storage.upload('手册.md', Readable.from(content()), home)).rejects.toMatchObject({ status: 409 })
+  expect(await readdir(projects)).toEqual(['移走'])
+  expect(await readdir(join(projects, '移走', '附件'))).toEqual([])
+})
+
+it('画板按格式化后的 UTF-8 字节数检查 4 MB 上限，避免写入后无法读取', async () => {
+  const home = await storage.createProject('03_Projects/摄影/项目主页.md', '原始')
+  const raw = JSON.stringify({ spaceBoard: 1, nodes: [
+    { id: 'text', type: 'text', x: 0, y: 0, width: 20, height: 20, text: '字'.repeat(1_400_000) },
+  ], edges: [] })
+  const save = { homeVersion: home.version, version: null, raw, check: () => {} }
+  await expect(storage.projectCanvas(home.path, save).then(result => result.file?.path)).rejects.toMatchObject({ status: 400 })
+  expect(await readdir(join(vault, '03_Projects/摄影'))).not.toContain('项目画板.canvas')
+})
+
+it('多文件写入在发布前复核两个版本，并拒绝跨项目目标，外部改动不被覆盖', async () => {
+  const dir = '03_Projects/验收/'
+  const home = await storage.createProject(dir + '项目主页.md', '# 主页')
+  const source = dir + 'TODO/2027-01-06.md', dest = dir + 'TODO/2027-01-07.md'
+  await writeFile(join(vault, source), original)
+  await writeFile(join(vault, dest), '手写目标')
+  await expect(storage.projectFiles(home.path, home.version, async (_, read) => {
+    await read(dest)
+    await read(source)
+    await writeFile(join(vault, source), '外部改动')
+    return [{ path: dest, raw: '更新目标' }, { path: source, raw: '' }]
+  })).rejects.toMatchObject({ status: 409 })
+  expect(await readFile(join(vault, source), 'utf8')).toBe('外部改动')
+  expect(await readFile(join(vault, dest), 'utf8')).toBe('手写目标')
+  await expect(storage.projectFiles(home.path, home.version, async (_, read) => {
+    await read('03_Projects/另一项目/TODO/未排期.md')
+    return []
+  })).rejects.toMatchObject({ status: 403 })
+  expect((await storage.scan()).readOnly).toBe(false)
+  const saved = await storage.projectFiles(home.path, home.version, async (_, read) => {
+    await read(dest)
+    await read(source)
+    return [{ path: dest, raw: '更新目标' }, { path: source, raw: '保留正文' }]
+  })
+  expect(saved.map(f => f.raw)).toEqual(['更新目标', '保留正文'])
+  const backup = (await readdir(backups)).filter(f => !f.endsWith('.pending')).at(-1)!
+  expect(await readFile(join(backups, backup, source), 'utf8')).toBe('外部改动')
+  expect(await readFile(join(backups, backup, dest), 'utf8')).toBe('手写目标')
+})
+
+it('跨日期移动任务时目标被外部改写，保留备份和中断记录并拒绝后续写入', async () => {
+  const dir = '03_Projects/改期/'
+  const home = await storage.createProject(dir + '项目主页.md', '# 项目主页')
+  const source = dir + 'TODO/2027-01-06.md', dest = dir + 'TODO/2027-01-07.md'
+  const task = '- [ ] 请保留 ^space-aaaabbbbcccc'
+  await writeFile(join(vault, source), task)
+  await writeFile(join(vault, dest), '旧内容')
+  const { rename: publish } = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')
+  const concurrentEdit = vi.mocked(rename).mockImplementation(async (from, to) => {
+    if (to === join(vault, source)) await writeFile(join(vault, dest), '外部恢复')
+    await publish(from, to)
+  })
+  try {
+    await expect(storage.projectFiles(home.path, home.version, async (_, read) => {
+      await read(source)
+      await read(dest)
+      return [{ path: dest, raw: '旧内容\n' + task }, { path: source, raw: '' }]
+    })).rejects.toMatchObject({ status: 503 })
+  } finally {
+    concurrentEdit.mockReset()
+  }
+  const pending = JSON.parse(await readFile(join(backups, 'write.pending'), 'utf8'))
+  expect(pending.files.map((f: { path: string }) => f.path)).toEqual([dest, source])
+  expect(await readFile(join(backups, pending.files[1].backup, source), 'utf8')).toBe(task)
+  expect(await readFile(join(vault, dest), 'utf8')).toBe('外部恢复')
+  await expect(storage.create('继续写入.md', '测试', false)).rejects.toMatchObject({ status: 403 })
+})
+
+async function occupiedCanvas() {
+  const dir = '03_Projects/画板'
+  const home = await storage.createProject(dir + '/项目主页.md', '# 空间')
+  const path = dir + '/项目画板.canvas'
+  const save = { homeVersion: home.version, version: null, raw: '{"v":1}', check: () => {} }
+  const first = (await storage.projectCanvas(home.path, save)).file!
+  const attempt = () => storage.projectCanvas(home.path, { ...save, version: first.version, raw: '{"v":2}' })
+  return { home, dir, path, attempt, err: Object.assign(new Error('busy'), { code: 'EPERM' }) }
+}
+
+it('大画板频繁自动保存时只压缩库外历史副本，逐版仍可无损还原，原画板保持 JSON', async () => {
+  const dir = '03_Projects/大画板'
+  const home = await storage.createProject(dir + '/项目主页.md', '# 空间')
+  const path = dir + '/项目画板.canvas'
+  const versions = Array.from({ length: 3 }, (_, i) =>
+    JSON.stringify({ spaceBoard: 1, nodes: [{ id: 'n', type: 'text', text: '原始内容🎨'.repeat(5400) + i }], edges: [] }) + '\n')
+  let version: string | null = null
+  for (const raw of versions) {
+    const state = await storage.projectCanvas(home.path, { homeVersion: home.version, raw, version, check: () => {} })
+    version = state.file!.version
+  }
+  const folders = await readdir(backups)
+  expect(folders).toHaveLength(2)
+  const contents = await Promise.all(folders.map(async id => {
+    const bytes = await readFile(join(backups, id, path + '.gz'))
+    expect(bytes.length).toBeLessThan(Buffer.byteLength(versions[0]))
+    return gunzipSync(bytes).toString('utf8')
+  }))
+  expect(contents.sort()).toEqual(versions.slice(0, 2))
+  expect(await readFile(join(vault, path), 'utf8')).toBe(versions[2])
+  expect(await readdir(join(vault, dir))).not.toContain('项目画板.canvas.gz')
+})
+
+it('其他程序短暂读取画板时重试发布，备份只有一份，不遗留中断标记', async () => {
+  const { path, attempt, err } = await occupiedCanvas()
+  const publish = vi.mocked(rename).mockRejectedValueOnce(err)
+  try {
+    expect((await attempt()).file?.raw).toBe('{"v":2}')
+    expect(await readFile(join(vault, path), 'utf8')).toBe('{"v":2}')
+    const folders = await readdir(backups)
+    expect(folders).toHaveLength(1)
+    expect(await readFile(join(backups, folders[0], path), 'utf8')).toBe('{"v":1}')
+    expect((await storage.scan()).readOnly).toBe(false)
+  } finally { publish.mockReset() }
+})
+
+it.each(['项目画板.canvas', '项目主页.md'])('因读取冲突等待时外部改动 %s，保留外部版本并拒绝发布', async file => {
+  const { path, dir, attempt, err } = await occupiedCanvas()
+  const publish = vi.mocked(rename).mockImplementationOnce(async () => {
+    await writeFile(join(vault, dir, file), '来自 Obsidian')
+    throw err
+  })
+  try {
+    await expect(attempt()).rejects.toMatchObject({ status: 409 })
+    expect(await readFile(join(vault, dir, file), 'utf8')).toBe('来自 Obsidian')
+    if (file === '项目主页.md') expect(await readFile(join(vault, path), 'utf8')).toBe('{"v":1}')
+    expect((await storage.scan()).readOnly).toBe(false)
+  } finally { publish.mockReset() }
+})
+
+it('画板持续被占用时原件不变，清理未发布的临时文件，释放占用后可以再次保存', async () => {
+  const { dir, path, attempt, err } = await occupiedCanvas()
+  const publish = vi.mocked(rename).mockRejectedValue(err)
+  try {
+    await expect(attempt()).rejects.toMatchObject({ status: 423, message: expect.stringContaining('占用') })
+    expect(await readFile(join(vault, path), 'utf8')).toBe('{"v":1}')
+    expect((await readdir(join(vault, dir))).some(name => name.endsWith('.tmp'))).toBe(false)
+    expect((await storage.scan()).readOnly).toBe(false)
+  } finally { publish.mockReset() }
+  expect((await attempt()).file?.raw).toBe('{"v":2}')
+})
+
+it.each(['项目画板.canvas', '项目主页.md'])('替换画板失败后重读 %s 也被占用，必须重新核对才可以发布', async file => {
+  const { dir, path, attempt, err } = await occupiedCanvas()
+  const fs = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')
+  let phase = 'initial'
+  const publish = vi.mocked(rename).mockImplementation(async (from, to) => {
+    if (phase === 'initial') { phase = 'busy'; throw err }
+    if (phase !== 'rechecked') throw new Error('未重新核对文件就发布')
+    return fs.rename(from, to)
+  })
+  const reader = vi.mocked(readFile).mockImplementation(async (name, options) => {
+    if (name === join(vault, dir, file)) {
+      if (phase === 'busy') { phase = 'waiting'; throw Object.assign(new Error('locked'), { code: 'EBUSY' }) }
+      if (phase === 'waiting') phase = 'rechecked'
+    }
+    return fs.readFile(name, options)
+  })
+  try {
+    expect((await attempt()).file?.raw).toBe('{"v":2}')
+    expect(phase).toBe('rechecked')
+    expect(await readFile(join(vault, path), 'utf8')).toBe('{"v":2}')
+    expect(await readdir(backups)).not.toContain('write.pending')
+    expect((await storage.scan()).readOnly).toBe(false)
+  } finally { reader.mockReset(); publish.mockReset() }
+})
+
+it('画板一直被独占无法复核，只允许原子替换尝试一次，释放后无需修复资产库', async () => {
+  const { dir, path, attempt, err } = await occupiedCanvas()
+  const fs = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')
+  const publish = vi.mocked(rename)
+  let count = 0
+  publish.mockImplementation(async () => { count++; throw err })
+  const reader = vi.mocked(readFile).mockImplementation(async (name, options) => {
+    if (count > 0 && name === join(vault, path)) throw Object.assign(new Error('busy'), { code: 'EBUSY' })
+    return fs.readFile(name, options)
+  })
+  try {
+    await expect(attempt()).rejects.toMatchObject({ status: 423 })
+    expect(count).toBe(1)
+  } finally { reader.mockReset(); publish.mockReset() }
+  expect(await readFile(join(vault, path), 'utf8')).toBe('{"v":1}')
+  expect(await readdir(backups)).not.toContain('write.pending')
+  expect((await readdir(join(vault, dir))).some(name => name.endsWith('.tmp'))).toBe(false)
+  expect((await storage.scan()).readOnly).toBe(false)
+  expect((await attempt()).file?.raw).toBe('{"v":2}')
 })

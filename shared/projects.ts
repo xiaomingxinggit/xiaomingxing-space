@@ -1,5 +1,7 @@
 import type { Attachment, Note, ProjectMode, ProjectStatus, Task } from './vault'
-import { lifecycle, milestones, property, section, type Milestone } from './project-markdown.ts'
+import { lifecycle, managedTaskBlock, milestones, property, section, type Milestone } from './project-markdown.ts'
+import { canvasFile, projectRecord } from './project-files.ts'
+import { validDay } from './daily.ts'
 
 export const projectHome = '项目主页.md'
 export const projectStatuses: Record<ProjectStatus, string> = {
@@ -21,12 +23,19 @@ export function containingProjectFolder(path: string, root: string) {
   if (slash > 0) return path.slice(0, slash)
 }
 
+export function isProjectAttachment(path: string, root: string) {
+  const dir = containingProjectFolder(path, root)
+  return !!dir && path.startsWith(dir + '/附件/')
+}
+
 export interface Project {
   home: Note
+  todos: Note[]
+  editableTasks: Set<Task>
   label: string
   dir?: string
-  documents: Note[]
   attachments: Attachment[]
+  canvas?: Attachment
   tasks: { file: Note; task: Task }[]
   done: number
   updated: number
@@ -34,9 +43,9 @@ export interface Project {
   mode: ProjectMode
   closed: boolean
   created?: string
-  history: ReturnType<typeof lifecycle>
-  milestones: Milestone[]
-  nextMilestone?: Milestone
+  history: (ReturnType<typeof lifecycle>[number] & { file?: Note })[]
+  milestones: (Milestone & { file?: Note })[]
+  nextMilestone?: Milestone & { file?: Note }
 }
 
 function goalOf(raw: string) {
@@ -55,13 +64,11 @@ export function groupProjects(files: Note[], assets: Attachment[], root: string)
   function add(home: Note, dir?: string) {
     const stages = milestones(home.raw)
     const closed = isClosed(home.status)
-    const nextMilestone = closed ? undefined : stages.filter(stage => !stage.done)
-      .sort((a, b) => (a.date || '9999-12-32').localeCompare(b.date || '9999-12-32'))[0]
     const project: Project = {
-      home, dir, label: home.title, documents: [], attachments: [], tasks: [], done: 0,
-      updated: home.mtime, goal: goalOf(home.raw),
+      home, dir, label: home.title, attachments: [], todos: [], tasks: [], done: 0,
+      updated: home.mtime, goal: goalOf(home.raw), editableTasks: new Set(),
       mode: property(home.raw, 'mode') === 'ongoing' ? 'ongoing' : 'goal',
-      created: property(home.raw, 'created'), closed, history: lifecycle(home.raw), milestones: stages, nextMilestone,
+      created: property(home.raw, 'created'), closed, history: lifecycle(home.raw), milestones: stages,
     }
     titles.set(home.title, (titles.get(home.title) ?? 0) + 1)
     projects.push(project)
@@ -77,9 +84,20 @@ export function groupProjects(files: Note[], assets: Attachment[], root: string)
     if (dir) add(file, dir)
   }
   for (const file of files) {
+    if (isProjectAttachment(file.path, root)) continue
     const group = owner(file.path) ?? (file.kind === 'projects' ? add(file) : undefined)
     if (!group) continue
-    if (file !== group.home) group.documents.push(file)
+    const record = projectRecord(file.path, group.dir)
+    if (record?.kind === 'todo' || record?.kind === 'legacy') {
+      group.todos.push(file)
+      const lines = file.raw.split('\n')
+      for (const task of file.tasks) if (managedTaskBlock(lines[task.line - 1] ?? '')) group.editableTasks.add(task)
+    } else if (record?.kind === 'stage') {
+      const due = property(file.raw, 'due')
+      group.milestones.push({ name: file.title, date: validDay(due) ? due : '', done: file.status === 'done', file })
+    } else if (record?.kind === 'history') {
+      group.history.push(...lifecycle(file.raw).map(entry => ({ ...entry, file })))
+    }
     group.updated = Math.max(group.updated, file.mtime)
     for (const task of file.tasks) {
       group.tasks.push({ file, task })
@@ -88,13 +106,19 @@ export function groupProjects(files: Note[], assets: Attachment[], root: string)
   }
   for (const asset of assets) {
     const group = owner(asset.path)
-    if (group) {
-      group.attachments.push(asset)
-      group.updated = Math.max(group.updated, asset.mtime)
-    }
+    if (!group) continue
+    // 两个保留文件在全局附件中可见。旧文件不作为画板加载，也不计入项目附件。
+    if (asset.path === group.dir + '/项目画布.canvas') continue
+    if (asset.path === group.dir + '/' + canvasFile) group.canvas = asset
+    else group.attachments.push(asset)
+    group.updated = Math.max(group.updated, asset.mtime)
   }
   for (const group of projects) {
     const { home, dir } = group
+    group.todos.sort((a, b) => b.path.localeCompare(a.path))
+    group.history.sort((a, b) => b.date.localeCompare(a.date) || Number(!!b.file) - Number(!!a.file))
+    if (!group.closed) group.nextMilestone = group.milestones.filter(stage => !stage.done)
+      .sort((a, b) => (a.date || '9999-12-32').localeCompare(b.date || '9999-12-32'))[0]
     if (titles.get(home.title)! < 2) continue
     const folder = dir?.slice(root.length + 1)
     group.label = folder === home.title ? home.title : home.title + ' · ' + (folder || home.path)
@@ -102,8 +126,8 @@ export function groupProjects(files: Note[], assets: Attachment[], root: string)
   return projects.sort((a, b) => b.updated - a.updated || a.home.path.localeCompare(b.home.path, 'zh-CN'))
 }
 
-// 结束的项目只从日常视图退出，真实任务及项目内的进度始终保留。
-export function everydayTasks(files: Note[], projects: Project[]) {
-  const hidden = new Set(projects.filter(p => p.closed).flatMap(p => p.tasks.map(t => t.file.path)))
-  return files.flatMap(file => hidden.has(file.path) ? [] : file.tasks.map(task => ({ file, task })))
+// 项目即使丢失主页，其目录内的任务也不能混入普通任务。
+export function everydayTasks(files: Note[], projectRoot: string) {
+  return files.flatMap(file => file.kind === 'projects' || file.path.startsWith(projectRoot + '/')
+    ? [] : file.tasks.map(task => ({ file, task })))
 }

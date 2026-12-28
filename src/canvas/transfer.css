@@ -1,0 +1,113 @@
+.whiteboard .wb-transfer {
+  width: min(480px, calc(100vw - 28px));
+  max-height: 90dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  --wb-icon: 17px;
+}
+.wb-transfer .wb-output-preview {
+  display: grid;
+  place-items: center;
+  height: clamp(104px, 20dvh, 175px);
+  margin-bottom: 18px;
+  border: 1px solid var(--wb-border);
+  border-radius: 8px;
+  background: white;
+  color: #646a73;
+  font-size: 13px;
+  overflow: hidden;
+}
+.wb-output-preview[data-transparent] {
+  background: repeating-conic-gradient(#e8eaee 0 25%, white 0 50%) 0 0 / 16px 16px;
+}
+.wb-output-preview img { width: 100%; height: 100%; min-height: 0; min-width: 0; object-fit: contain; }
+.wb-transfer section, .wb-transfer label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-block: 6px;
+}
+.wb-transfer [role=group] {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  width: 62%;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 8px;
+  background: var(--wb-hover);
+}
+.wb-transfer [role=group] button { min-height: 31px; font-size: 13px; }
+.wb-transfer [role=group] button[aria-pressed=true] {
+  background: var(--wb-pane);
+  box-shadow: 0 1px 4px rgb(31 35 41 / 11%);
+  font-weight: 600;
+  color: var(--wb-blue);
+}
+.wb-transfer label { min-height: 44px; flex-direction: row-reverse; cursor: pointer; }
+.wb-transfer label input {
+  appearance: none;
+  margin: 0;
+  width: 36px;
+  height: 21px;
+  cursor: pointer;
+  border-radius: 12px;
+  background: var(--wb-muted);
+}
+.wb-transfer label input:checked { background: #3370ff; }
+.wb-transfer label input:focus-visible { outline: 2px solid var(--wb-blue); }
+.wb-transfer label input::before {
+  content: '';
+  display: block;
+  width: 15px;
+  height: 15px;
+  margin: 3px;
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 1px 2px rgb(31 35 41 / 16%);
+  transition: transform .14s;
+}
+.wb-transfer label input:checked::before { transform: translateX(15px); }
+.wb-transfer footer {
+  display: grid;
+  grid-template-columns: 1.45fr 1fr 1fr;
+  gap: 10px;
+  margin-top: 17px;
+}
+.wb-transfer footer button { min-height: 38px; border: 1px solid var(--wb-border); white-space: nowrap; }
+.wb-transfer footer button:last-child { color: white; background: #3370ff; border-color: transparent; }
+.wb-transfer footer button:last-child:not(:disabled):hover { background: #245bdb; }
+.wb-transfer button.wb-output-editable {
+  width: 100%;
+  gap: 12px;
+  padding: 12px 8px;
+  margin-top: 18px;
+  margin-bottom: -8px;
+  border-top: 1px solid var(--wb-border);
+  border-radius: 0 0 7px 7px;
+}
+.wb-output-editable .wb-icon-board { --wb-icon: 23px; }
+.wb-output-editable span { flex: 1; }
+.wb-output-editable small {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--sub);
+  line-height: 1.45;
+  text-wrap: balance;
+}
+.wb-output-editable .wb-icon-download { color: var(--wb-blue); }
+@media (max-width: 475px) {
+  .wb-transfer footer { grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+  .wb-transfer footer button:first-child { grid-row: 2; grid-column: 1 / -1; }
+  .wb-transfer footer button { min-height: 40px; }
+  .wb-transfer button.wb-output-editable { margin-top: 12px; gap: 8px; padding-inline: 0; }
+  .wb-transfer [role=group] button { min-height: 34px; }
+}
+@media (max-height: 620px) {
+  .wb-transfer.wb-dialog > div { padding-block: 12px; }
+  .wb-transfer.wb-dialog header, .wb-transfer .wb-output-preview { margin-bottom: 8px; }
+  .wb-transfer .wb-output-preview { height: 100px; }
+  .wb-transfer footer { margin-top: 7px; }
+  .wb-transfer button.wb-output-editable { margin-top: 10px; }
+}

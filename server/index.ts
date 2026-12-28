@@ -6,7 +6,7 @@ import { parseNote } from './markdown.ts'
 const applicationId = 0x584d5853 // XMXS
 const schemaVersion = 2
 // 解析规则变化时，即使磁盘内容未变也需要重新计算分类。
-const folderMapping = (folders: Folders) => JSON.stringify({ ...folders, projectLayout: 1, dailyTaskDate: 2 })
+const folderMapping = (folders: Folders) => JSON.stringify({ ...folders, projectLayout: 4, dailyTaskDate: 2 })
 const schema = `
   PRAGMA application_id = ${applicationId};
   PRAGMA user_version = ${schemaVersion};

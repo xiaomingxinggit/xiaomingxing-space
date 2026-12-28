@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import type { Note, ProjectMode, Snapshot, TaskState } from '../shared/vault'
 import { projectModes, type Project } from '../shared/projects'
+import { projectFolders, taskFile } from '../shared/project-files'
 import { FileRow, IconButton } from './Views'
 import { Icon } from './Icon'
 import { useUnsaved } from './useVault'
-import { appearance, columns, obsidianUrl, stateOf, states, types, type Actions, type CreateKind, type TaskDefaults, type Write } from './workspace'
+import { appearance, columns, obsidianUrl, stateOf, states, types, type Actions, type CreateKind, type Item, type TaskDefaults, type Write } from './workspace'
 import './search.css'
 
 export function Modal({ sheet, close, children, label }: { sheet?: boolean; close: () => void; children: ReactNode; label?: string }) {
@@ -101,78 +102,79 @@ interface Shared {
   busy: boolean
 }
 
-export function CreateDialog({ kind, vault, projects, documentFor, defaults, draft, setDraft, close, actions, write, error, busy, onSaved }: Shared & {
+export function TaskFields({ state, setState, day, setDay, today, optional, busy, hideState }: {
+  state: TaskState; setState: (value: TaskState) => void; day: string; setDay: (value: string) => void
+  today: string; optional: boolean; busy: boolean; hideState?: boolean
+}) {
+  return <div className="task-fields">
+    {!hideState && <label>任务状态
+      <select value={state} disabled={busy} onChange={e => setState(e.target.value as TaskState)}>
+        {states.map(key => <option key={key} value={key}>{columns[key]}</option>)}
+      </select>
+    </label>}
+    <div className="plan-date">
+      <label>计划日期
+        <input type="date" min="1000-01-01" max="9999-12-31" required={!optional} readOnly={busy}
+          value={day} onChange={e => setDay(e.target.value)} />
+      </label>
+      {optional && <button type="button" className="unset-day" disabled={busy} aria-pressed={!day}
+        onClick={() => setDay(day ? '' : today)}>{day ? '未排期' : '改为今天'}</button>}
+    </div>
+  </div>
+}
+
+export function CreateDialog({ kind, vault, projects, defaults, draft, setDraft, close, actions, write, error, busy, onSaved }: Shared & {
   defaults?: TaskDefaults
-  documentFor?: Note; projects: Project[]
+  projects: Project[]
   kind: CreateKind; vault: Snapshot; draft: string; setDraft: (s: string) => void
   onSaved: (note: Note) => void
 }) {
   const isTask = kind === 'tasks'
   const isMemo = kind === 'memo'
-  const isProject = kind === 'projects' && !documentFor
+  const isProject = kind === 'projects'
   const [title, setTitle] = useState('')
   const [body, setBody] = useState('')
   const [mode, setMode] = useState<ProjectMode>('goal')
-  const [target, setTarget] = useState<Note | undefined>(defaults?.target)
+  const target = defaults?.target
+  const project = target && projects.find(p => p.home.path === target.path)
   const [state, setState] = useState<TaskState>(defaults?.state ?? 'todo')
   const [day, setDay] = useState(defaults?.day ?? vault.today)
   const dirty = !!(title || body) || (isTask && day !== (defaults?.day ?? vault.today))
   useUnsaved(dirty)
-  const inactive = new Set(projects.filter(p => p.closed).flatMap(p => p.documents.map(f => f.path)))
-  const targets = [
-    ...projects.filter(p => !isTask || !p.closed).map(p => p.home),
-    ...vault.files.filter(f => f.kind === 'daily' && !inactive.has(f.path)),
-  ].filter(f => !f.readOnly)
-  const destination = documentFor ?? target
-  const outdated = destination && destination.version !== targets.find(f => f.path === destination.path)?.version
+  const taskReadOnly = isTask && project?.todos.some(t => t.path === project.dir + '/' + taskFile(day || null) && t.readOnly)
+  const outdated = target && !projects.some(p => p.home.path === target.path
+    && p.home.version === target.version && !p.home.readOnly && !p.closed)
   const dismiss = () => {
     if (!busy && (isMemo || !dirty || confirm('放弃这次新建的内容？'))) close()
   }
   async function submit(e: FormEvent) {
     e.preventDefault()
-    if (actions.disabled || outdated) return
-    const file = await write(documentFor
-      ? { action: 'projectDocument', path: documentFor.path, version: documentFor.version, title: title.trim(), body }
-      : target
-      ? { action: 'append', title, path: target.path, version: target.version, state, day }
+    if (actions.disabled || outdated || taskReadOnly) return
+    const file = await write(target
+      ? { action: 'append', title, path: target.path, version: target.version, state, day: day || null }
       : { action: 'create', input: { kind, title: title.trim(), body: isMemo ? draft : body,
         ...(isProject ? { mode } : {}), ...(isTask ? { state, day } : {}) } })
     if (file) {
-      if (isTask) defaults?.afterCreate?.(file, day)
+      if (isTask) defaults?.afterCreate?.(day)
       onSaved(file)
     }
   }
   return <Modal close={dismiss}>
-    <div className="dialogtitle"><h2>{documentFor ? '新建资料' : isMemo ? '随手记' : '新建' + types[kind]}</h2><div className="fill" />
+    <div className="dialogtitle"><h2>{isMemo ? '随手记' : '新建' + types[kind]}</h2><div className="fill" />
       <IconButton name="close" title="关闭" onClick={dismiss} disabled={busy} />
     </div>
     <form onSubmit={submit}>
-      {!isMemo && <label>{isTask ? '任务' : isProject ? '项目名称' : '资料名称'}
+      {!isMemo && <label>{isTask ? '任务' : '项目名称'}
         <input required autoComplete="off" maxLength={90} readOnly={busy} value={title} onChange={e => setTitle(e.target.value)}
-          placeholder={isTask ? '接下来要做什么？' : isProject ? '例如，城市摄影计划' : '输入资料名称'} />
+          placeholder={isTask ? '接下来要做什么？' : '例如，城市摄影计划'} />
       </label>}
       {isProject && <label>项目类型
         <select value={mode} disabled={busy} onChange={e => setMode(e.target.value as ProjectMode)}>
           {Object.entries(projectModes).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
         </select>
       </label>}
-      {isTask && <div className="task-fields">
-        <label>任务状态
-          <select value={state} disabled={busy} onChange={e => setState(e.target.value as TaskState)}>
-            {states.map(key => <option key={key} value={key}>{columns[key]}</option>)}
-          </select>
-        </label>
-        <label>计划日期
-          <input type="date" min="1000-01-01" max="9999-12-31" required readOnly={busy}
-            value={day} onChange={e => setDay(e.target.value)} />
-        </label>
-      </div>}
-      {isTask ? <label>写入文件
-        <select value={target?.path ?? ''} disabled={busy} onChange={e => setTarget(targets.find(f => f.path === e.target.value))}>
-          <option value="">收件箱 · 新建任务文件</option>
-          {targets.map(f => <option value={f.path} key={f.path}>{f.path}</option>)}
-        </select>
-      </label> : <label>{isMemo ? '存入收件箱' : isProject ? mode === 'ongoing' ? '运营方向（选填）' : '项目目标与内容（选填）' : '内容'}
+      {isTask && <TaskFields {...{ state, setState, day, setDay, busy }} today={vault.today} optional={!!project?.dir} />}
+      {!isTask && <label>{isMemo ? '存入收件箱' : isProject ? mode === 'ongoing' ? '运营方向（选填）' : '项目目标与内容（选填）' : '内容'}
         <textarea required={isMemo} readOnly={busy} maxLength={isMemo ? 4000 : 100000}
           value={isMemo ? draft : body} onChange={e => (isMemo ? setDraft : setBody)(e.target.value)}
           onKeyDown={e => {
@@ -181,24 +183,52 @@ export function CreateDialog({ kind, vault, projects, documentFor, defaults, dra
               if (draft.trim()) e.currentTarget.form?.requestSubmit()
             }
           }}
-          placeholder={isProject ? mode === 'ongoing' ? '你想持续做什么？' : '这个项目想完成什么？' : documentFor ? '写下资料内容，支持 Markdown' : '记下想法或粘贴链接…'} />
+          placeholder={isProject ? mode === 'ongoing' ? '你想持续做什么？' : '这个项目想完成什么？' : '记下想法或粘贴链接…'} />
       </label>}
       {isProject && <div className="project-scaffold">
         <span><Icon name="folderOpen" />每个项目都会创建独立文件夹</span>
-        <small><Icon name="file" />项目主页.md<Icon name="projects" />资料<Icon name="projects" />附件</small>
+        <small><span><Icon name="file" />项目主页.md</span>
+          {projectFolders.map(folder => <span key={folder}><Icon name="projects" />{folder}</span>)}
+        </small>
       </div>}
-      {outdated && <div className="error-notice" role="alert">{documentFor
-        ? '项目主页已变化，请先复制内容，再重新打开项目。' : '目标文件已变化，请重新选择写入文件。'}</div>}
+      {taskReadOnly && <div className="error-notice" role="alert">所选日期的任务文件只读，请检查权限或选择其他日期。</div>}
+      {outdated && <div className="error-notice" role="alert">项目主页已变化，请核对项目后重新添加任务。</div>}
       {error && <div className="error-notice" role="alert">{error}</div>}
       <footer>
-        <small>{documentFor ? '存入 ' + documentFor.title + ' / 资料' : target ? '追加到所选文件'
-          : '存入 ' + (isMemo || isTask ? vault.folders.inbox : vault.folders[kind])}</small>
+        {!isTask && <small>存入 {isMemo ? vault.folders.inbox : vault.folders[kind]}</small>}
         <div className="fill" />
-        <button className="primary" disabled={actions.disabled || outdated || (isMemo ? !draft.trim() : !title.trim())}>
+        <button className="primary" disabled={actions.disabled || outdated || taskReadOnly || (isMemo ? !draft.trim() : !title.trim())}>
           {isTask ? day === vault.today ? '添加到今天' : '添加任务' : '保存'}
         </button>
       </footer>
     </form>
+  </Modal>
+}
+
+export function DeleteTaskDialog({ item, current, busy, close, error, actions, write, onDeleted }: Shared & {
+  item: Item; current?: Note; onDeleted: () => void
+}) {
+  const { file, task } = item
+  const stale = current?.version !== file.version || current.readOnly
+  const dismiss = () => { if (!busy) close() }
+  async function remove() {
+    if (actions.disabled || stale) return
+    const saved = await write({ action: 'deleteTask', path: file.path, version: file.version, line: task.line })
+    if (saved) onDeleted()
+  }
+  return <Modal close={dismiss} label="删除任务">
+    <div className="dialogtitle"><h2>删除任务</h2><div className="fill" />
+      <IconButton name="close" title="关闭" onClick={dismiss} disabled={busy} />
+    </div>
+    <div className="delete-task">
+      <p>确定删除「{task.label || file.title}」吗？</p>
+      <small>仅删除 {file.path} 中的第 {task.line} 行，保留文件和其他内容。</small>
+      {(error || stale) && <div className="error-notice" role="alert">{error || '来源已变化，请关闭窗口后重新核对任务。'}</div>}
+      <footer>
+        <button className="subbtn" disabled={busy} onClick={dismiss}>取消</button>
+        <button className="primary" disabled={actions.disabled || stale} onClick={remove}>确认删除</button>
+      </footer>
+    </div>
   </Modal>
 }
 
@@ -235,14 +265,14 @@ function Reading({ file }: { file: Note }) {
 
 const editable = (file: Note) => file.raw.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n')
 
-export function FileSheet({ file, vaultName, current, close, busy, write, error, actions, replace, startEditing }: Shared & {
-  file: Note; vaultName: string; current?: Note; replace: (file: Note) => void; startEditing: boolean
+export function FileSheet({ file, vaultName, current, close, busy, write, error, actions, replace, startEditing, viewOnly }: Shared & {
+  file: Note; vaultName: string; current?: Note; replace: (file: Note) => void; startEditing: boolean; viewOnly?: boolean
 }) {
   const [editing, setEditing] = useState(startEditing)
   const [value, setValue] = useState<string>()
   const dirty = value !== undefined && value !== editable(file)
   const changed = file.version !== current?.version
-  const readOnly = file.readOnly || current?.readOnly
+  const readOnly = viewOnly || file.readOnly || current?.readOnly
   const discard = () => !busy && (!dirty || confirm('放弃尚未保存的修改？'))
   const dismiss = () => { if (discard()) close() }
   useUnsaved(dirty)

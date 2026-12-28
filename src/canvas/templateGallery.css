@@ -1,0 +1,249 @@
+.wb-gallery {
+  --wb-icon: 16px;
+  --gallery-pad: 24px;
+  --gallery-back: #f2f3f5;
+  width: min(1166px, 95vw);
+  height: min(822px, 92dvh);
+  max-width: 100vw;
+  max-height: 100dvh;
+  padding: 0;
+  margin: auto;
+  color: var(--wb-ink);
+  background: var(--wb-pane);
+  border: none;
+  border-radius: 8px;
+  box-shadow: 0 8px 32px #1f23291f, 0 1px 5px #1f232908;
+  overflow: hidden;
+  touch-action: manipulation;
+}
+.wb-gallery::backdrop { background: #1f232959; backdrop-filter: none; }
+:root.dark .wb-gallery { --gallery-back: #171b22; }
+.wb-gallery > div { height: 100%; display: flex; flex-direction: column; }
+.wb-gallery :is(header, footer) {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  padding-inline: var(--gallery-pad);
+  height: 68px;
+}
+.wb-gallery header { position: relative; box-shadow: inset 0 -1px var(--wb-border); }
+.wb-gallery header h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 500;
+  color: inherit;
+  letter-spacing: normal;
+  white-space: nowrap;
+}
+.wb-gallery header label {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 259px;
+  height: 32px;
+  padding-inline: 9px;
+  border: 1px solid var(--wb-border);
+  border-radius: 6px;
+  color: var(--wb-muted);
+}
+.wb-gallery header label:focus-within { border-color: var(--wb-blue); }
+.wb-gallery header input {
+  flex: 1;
+  min-width: 0;
+  height: 22px;
+  color: var(--wb-ink);
+  outline: none;
+  user-select: text;
+}
+.wb-gallery header input::placeholder { color: var(--wb-muted); }
+.wb-gallery-count { flex: none; font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wb-gallery-description { color: var(--wb-muted); font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wb-gallery header button { width: 24px; height: 24px; }
+.wb-gallery header button:last-child { margin-left: auto; color: var(--wb-muted); }
+.wb-gallery header button svg { width: 18px; height: 18px; }
+.wb-gallery-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 224px minmax(0, 1fr);
+}
+.wb-gallery nav {
+  display: flex;
+  flex-direction: column;
+  padding: 16px 8px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.wb-gallery nav button {
+  position: relative;
+  justify-content: flex-start;
+  height: 36px;
+  padding-inline: 16px;
+  font-size: 14px;
+  font-weight: 500;
+}
+.wb-gallery nav [data-separator] { margin-top: 17px; }
+.wb-gallery nav [data-separator]::before {
+  content: '';
+  position: absolute;
+  inset: -9px 10px auto;
+  height: 1px;
+  background: var(--wb-border);
+}
+.whiteboard .wb-gallery nav button[aria-pressed=true] { color: var(--wb-blue); background: var(--wb-focus); }
+.wb-gallery-list {
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 208px));
+  gap: 16px;
+  padding: 20px 24px;
+  background: var(--gallery-back);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  align-content: start;
+  scrollbar-width: thin;
+}
+.wb-gallery-list article {
+  position: relative;
+  height: 226px;
+  border-radius: 6px;
+  background: var(--wb-pane);
+  transition: box-shadow .14s;
+}
+.wb-gallery-list article:is(:hover, :focus-within) { box-shadow: 0 4px 16px #1f23291a, 0 0 0 1px #1f23290a; }
+.whiteboard .wb-gallery-card {
+  width: 100%;
+  height: 100%;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+}
+.whiteboard .wb-gallery-card:not(:disabled):hover { background: transparent; }
+.wb-gallery-card b {
+  line-height: 44px;
+  font-size: 14px;
+  font-weight: 500;
+  padding-inline: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wb-gallery-art {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  pointer-events: none;
+  border-radius: 6px;
+}
+.wb-gallery-art * { pointer-events: none; }
+.wb-gallery-card .wb-gallery-art { flex: 1; }
+.wb-gallery-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  position: absolute;
+  inset: auto 0 0;
+  padding: 26px 8px 8px;
+  background: linear-gradient(transparent, var(--wb-pane) 65%);
+  border-radius: 0 0 6px 6px;
+  pointer-events: none;
+}
+.wb-gallery-actions button,
+.wb-gallery footer button {
+  height: 32px;
+  background: var(--wb-pane);
+  border: 1px solid var(--wb-border);
+  font-size: 14px;
+  font-weight: 500;
+  pointer-events: auto;
+}
+.whiteboard .wb-gallery .wb-gallery-use { background: #3370ff; border-color: transparent; color: #fff; }
+.whiteboard .wb-gallery .wb-gallery-use:not(:disabled):hover { background: #245bdb; }
+.whiteboard .wb-gallery .wb-gallery-use:focus-visible { outline-color: var(--wb-ink); }
+@media (min-width: 741px) and (hover: hover) and (pointer: fine) {
+  .wb-gallery-list article:not(:hover, :focus-within) .wb-gallery-actions { background: none; }
+  .wb-gallery-list article:not(:hover, :focus-within) .wb-gallery-actions button { opacity: 0; }
+}
+.wb-gallery-empty { grid-column: 1 / -1; text-align: center; margin: min(12dvh, 94px) auto; color: var(--sub); }
+.whiteboard .wb-gallery-empty button { color: var(--wb-blue); margin-top: 10px; padding: 8px; }
+.wb-gallery-detail { position: relative; min-height: 0; flex: 1; }
+.wb-gallery-detail .wb-gallery-art {
+  height: 100%;
+  border-radius: 0;
+  background: var(--gallery-back);
+  pointer-events: auto;
+  touch-action: none;
+  overscroll-behavior: contain;
+  cursor: grab;
+}
+.wb-gallery-detail .wb-gallery-art:active { cursor: grabbing; }
+.wb-gallery-zoom {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--wb-border);
+  padding: 3px;
+  background: var(--wb-pane);
+  border-radius: 8px;
+  box-shadow: 0 2px 8px #1f23290f;
+}
+.wb-gallery-zoom button { min-width: 30px; height: 30px; padding-inline: 4px; }
+.wb-gallery-zoom button:nth-child(2) { min-width: 52px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.wb-gallery footer { box-shadow: inset 0 1px var(--wb-border); }
+.wb-gallery footer button { width: 84px; gap: 4px; }
+.wb-gallery footer button:first-child svg { transform: rotate(180deg); }
+.wb-gallery footer button:last-child { width: 80px; margin-left: auto; }
+
+@media (max-width: 1140px) {
+  .wb-gallery-body { grid-template-columns: 178px minmax(0, 1fr); }
+  .wb-gallery-list { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 880px) {
+  .wb-gallery-body { grid-template-columns: 154px minmax(0, 1fr); }
+  .wb-gallery-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 740px), (hover: none), (pointer: coarse) {
+  .wb-gallery-card .wb-gallery-art { margin-bottom: 40px; }
+  .wb-gallery-actions { padding-top: 0; }
+}
+@media (max-width: 740px) {
+  .wb-gallery { --gallery-pad: 12px; width: calc(100vw - 16px); height: calc(100dvh - 28px); }
+  .wb-gallery :is(header, footer) { height: 56px; gap: 8px; }
+  .wb-gallery header h2 { gap: 5px; }
+  .wb-gallery-description { display: none; }
+  .wb-gallery header label { position: static; transform: none; width: min(259px, 100%); min-width: 0; margin-inline: auto; }
+  .wb-gallery header input { font-size: 16px; }
+  .wb-gallery header button { width: 32px; height: 32px; }
+  .wb-gallery header label + button:last-child { margin-left: 0; }
+  .wb-gallery-body { display: flex; flex-direction: column; }
+  .wb-gallery nav { flex: none; flex-direction: row; gap: 2px; padding: 6px 8px; scrollbar-width: none; }
+  .wb-gallery nav button { padding-inline: 10px; }
+  .wb-gallery nav [data-separator] { margin: 0 0 0 12px; }
+  .wb-gallery nav [data-separator]::before { inset: 8px auto 8px -7px; height: auto; width: 1px; }
+  .wb-gallery-list { flex: 1; gap: 10px; padding: 12px; grid-template-columns: repeat(auto-fill, minmax(min(132px, 100%), 1fr)); }
+  .wb-gallery-list article { height: clamp(176px, 49vw, 212px); }
+  .wb-gallery-card b { line-height: 36px; padding-inline: 9px; font-size: 13px; }
+  .wb-gallery-actions { gap: 6px; padding-inline: 6px; }
+  .wb-gallery-zoom { bottom: 8px; right: 8px; }
+  .wb-gallery footer button { width: 74px; gap: 2px; }
+}
+@media (max-width: 345px) {
+  .wb-gallery header .wb-icon-start { display: none; }
+  .wb-gallery-list { gap: 8px; padding: 8px; }
+}
+@media (max-height: 460px) {
+  .wb-gallery { height: calc(100dvh - 12px); }
+  .wb-gallery :is(header, footer) { height: 46px; }
+  .wb-gallery nav { padding-block: 4px; }
+  .wb-gallery-list { padding-block: 8px; }
+}

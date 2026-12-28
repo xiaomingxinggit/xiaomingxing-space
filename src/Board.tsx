@@ -1,5 +1,5 @@
-import { useState, type DragEvent } from 'react'
-import type { Note, Snapshot, TaskState } from '../shared/vault'
+import { useState, type DragEvent, type ReactNode } from 'react'
+import type { Snapshot, TaskState } from '../shared/vault'
 import type { Project } from '../shared/projects'
 import { ModuleStats } from './ModuleStats'
 import { Icon } from './Icon'
@@ -35,8 +35,8 @@ function EmptyArt({ state }: { state: TaskState }) {
   </svg>
 }
 
-function TaskCard({ item, today, actions, move, start, end, active }: {
-  item: Item; today: string; actions: Actions; move: Move
+function TaskCard({ item, today, actions, children, start, end, active }: {
+  item: Item; today: string; actions: Actions; children: ReactNode
   start: (event: DragEvent) => void; end: () => void; active: boolean
 }) {
   const { task, file } = item
@@ -45,8 +45,9 @@ function TaskCard({ item, today, actions, move, start, end, active }: {
   const overdue = date && date < today && !task.done
   const name = task.label || file.title
   const inbox = file.path.startsWith('00_Inbox/')
-  const source = inbox ? '收件箱' : file.title
-  const { icon } = appearance[file.kind]
+  const source = inbox ? '收件箱' : file.kind !== 'daily' ? file.title
+    : file.title === today ? '今日日记' : '日记 · ' + file.title
+  const icon = inbox ? 'inbox' : file.kind === 'daily' ? 'book' : appearance[file.kind].icon
   return <article className={'ticket' + (active ? ' moving' : '')} aria-label={name}
     draggable={!locked} onDragStart={start} onDragEnd={end}>
     <div className="ticket-top">
@@ -55,21 +56,18 @@ function TaskCard({ item, today, actions, move, start, end, active }: {
         {task.done && <Icon name="check" />}
       </button>
       <button className="ticket-name" title={'查看来源 · ' + file.path} onClick={() => actions.open(file)}>{name}</button>
-      <span className="move-grip" title={locked ? '当前不可移动' : '移动任务'}>
-        <Icon name="more" />
-        <select disabled={locked} aria-label={'移动任务「' + name + '」'} value={stateOf(task)}
-          onChange={e => void move(item, e.target.value as TaskState)}>
-          {states.map(s => <option key={s} value={s}>移到{columns[s]}</option>)}
-        </select>
-      </span>
+      {children}
     </div>
     <div className="ticket-foot">
       <button className={'ticket-source ' + fileColor(file)} onClick={() => actions.open(file)} title={file.path}>
-        <Icon name={inbox ? 'inbox' : icon} /><span className="ellipsis">{source}</span>
+        <Icon name={icon} /><span className="ellipsis">{source}</span>
       </button>
-      {date && <time dateTime={date} title={date} className={overdue ? 'late' : date === today ? 'now' : ''}>
-        <Icon name="daily" />{overdue && '逾期 · '}{date === today ? '今天' :
-          date.slice(0, 4) === today.slice(0, 4) ? date.slice(5).replace('-', '/') : date.replaceAll('-', '/')}
+      {date && <time dateTime={date} title={'计划日期 ' + date}
+        className={overdue ? 'late' : date === today ? 'now' : ''}>
+        <Icon name="daily" />
+        <span className="sr-only">{overdue && '已逾期，'}计划日期 {date}</span>
+        <span aria-hidden="true">{overdue ? '逾期 · ' : date !== today && '计划 '}{date === today ? '今天' :
+          date.slice(0, 4) === today.slice(0, 4) ? date.slice(5).replace('-', '/') : date.replaceAll('-', '/')}</span>
       </time>}
     </div>
   </article>
@@ -77,11 +75,20 @@ function TaskCard({ item, today, actions, move, start, end, active }: {
 
 const periods: Period[] = ['全部任务', '今天', '已逾期', '未完成', '已完成']
 
-export function Board({ vault, tasks, projects, actions, move, initialPeriod, project, setProject }: {
+type BoardProps = {
   projects: Project[]; project: string; setProject: (path: string) => void
-  vault: Snapshot; tasks: Item[]; actions: Actions; move: Move; initialPeriod: Period
-}) {
+  edit: (item: Item, afterEdit: (day: string) => void) => void
+  vault: Snapshot; tasks: Item[]; actions: Actions; move: Move; remove: (item: Item) => void; initialPeriod: Period
+}
+
+export function Board(props: BoardProps) {
+  // 视图偏好属于整个 TODO，搜索、日期、拖动状态只属于当前范围。
   const [list, setList] = useState(false)
+  return <TaskScope key={props.initialPeriod + ':' + props.project} {...props} list={list} setList={setList} />
+}
+
+function TaskScope({ vault, tasks, projects, actions, move, remove, edit, initialPeriod, project, setProject, list, setList }:
+  BoardProps & { list: boolean; setList: (value: boolean) => void }) {
   const [period, setPeriod] = useState<Period>(initialPeriod)
   const [day, setDay] = useState('')
   const [query, setQuery] = useState('')
@@ -90,8 +97,8 @@ export function Board({ vault, tasks, projects, actions, move, initialPeriod, pr
   const group = projects.find(p => p.home.path === project)
   const selected = group?.home
   const missing = !!project && !group
-  const taskActions = group?.closed ? { ...actions, disabled: true } : actions
-  const cannotAdd = taskActions.disabled || missing || selected?.readOnly
+  const taskActions = group?.closed || selected?.readOnly ? { ...actions, disabled: true } : actions
+  const cannotAdd = taskActions.disabled || missing
   const source = project ? group?.tasks ?? [] : tasks
   const term = query.trim().toLowerCase()
   const shown = source.filter(({ file, task }) => {
@@ -105,24 +112,38 @@ export function Board({ vault, tasks, projects, actions, move, initialPeriod, pr
   const done = shown.filter(item => item.task.done).length
   const doing = shown.filter(item => stateOf(item.task) === 'doing').length
   const complete = shown.length ? Math.round(100 * done / shown.length) : 0
-  const filtered = !!(term || day || project || period !== '全部任务')
-  function reset() {
-    setQuery('')
-    setDay('')
-    setPeriod('全部任务')
-    setProject('')
-  }
   function add(state: TaskState) {
     if (cannotAdd) return
     actions.create('tasks', {
       state, day: day || vault.today, target: selected,
-      afterCreate(file: Note, planned: string) {
+      afterCreate(planned) {
         setQuery('')
-        if (file.path !== selected?.path) setProject('')
         if (day || planned !== vault.today) setDay(planned)
         if (period !== '今天' || planned !== vault.today) setPeriod('全部任务')
       },
     })
+  }
+  function taskMenu(item: Item) {
+    const { file, task } = item
+    const locked = taskActions.disabled || file.readOnly
+    return <span className="move-grip" title={locked ? '任务只读' : '移动或删除任务'}>
+      <Icon name="more" />
+      <select disabled={locked} aria-label={'移动任务「' + (task.label || file.title) + '」'} value={stateOf(task)}
+        onChange={e => {
+          const value = e.target.value
+          if (value === 'delete') remove(item)
+          else if (value === 'edit') edit(item, next => {
+            setQuery('')
+            if (day) setDay(next)
+            setPeriod('全部任务')
+          })
+          else void move(item, value as TaskState)
+        }}>
+        {group?.editableTasks.has(task) && <option value="edit">编辑任务…</option>}
+        {states.map(s => <option key={s} value={s}>移到{columns[s]}</option>)}
+        <option value="delete">删除任务…</option>
+      </select>
+    </span>
   }
   function release() {
     setDrag(undefined)
@@ -172,7 +193,7 @@ export function Board({ vault, tasks, projects, actions, move, initialPeriod, pr
         </label>
         <label className="board-project"><Icon name="filter" />
           <select aria-label="按项目筛选" value={project} onChange={e => setProject(e.target.value)}>
-            <option value="">全部项目</option>
+            <option value="">普通任务</option>
             {missing && <option value={project} disabled>项目已移走</option>}
             {projects.map(({ home, label }) => <option key={home.path} value={home.path}>{label}</option>)}
           </select>
@@ -182,15 +203,15 @@ export function Board({ vault, tasks, projects, actions, move, initialPeriod, pr
     </div>
     {group?.closed ? <div className="board-clear" role="status">项目已结束，任务仅供回看。恢复项目后可继续操作。</div>
       : selected?.readOnly && <div className="board-clear" role="status">项目主页只读，无法向该项目添加任务。</div>}
-    {filtered && !shown.length && <div className="board-clear" role="status">
-      {missing ? '项目主页已移动或删除。' : '没有符合条件的任务'}
-      <button onClick={reset}>清除筛选</button>
+    {missing && <div className="board-clear" role="status">
+      项目主页已移动或删除。
+      <button onClick={() => setProject('')}>清除筛选</button>
     </div>}
     {list && <ModuleStats name="任务" metrics={[
       ['待办', shown.length - done - doing, 'tasks', 'violet'], ['进行中', doing, 'recent'], ['已完成', done, 'check', 'mint'],
     ]} />}
     {list ? <section className="card list" aria-label="任务列表">
-      {shown.map(item => <TaskRow key={keyOf(item)} {...item} actions={taskActions} />)}
+      {shown.map(item => <TaskRow key={keyOf(item)} {...item} actions={taskActions}>{taskMenu(item)}</TaskRow>)}
       {!shown.length && <div className="empty">暂无任务</div>}
     </section> : <div className="lanes">
       {states.map(state => {
@@ -210,12 +231,12 @@ export function Board({ vault, tasks, projects, actions, move, initialPeriod, pr
             <IconButton name="plus" title={'添加到' + columns[state]} disabled={cannotAdd} onClick={() => add(state)} />
           </div>
           {items.map(item => <TaskCard key={keyOf(item)} item={item} today={vault.today} actions={taskActions}
-            move={move} active={!!drag && keyOf(item) === keyOf(drag)}
+            active={!!drag && keyOf(item) === keyOf(drag)}
             start={event => {
               event.dataTransfer.effectAllowed = 'move'
               event.dataTransfer.setData('application/x-space-task', 'move')
               setDrag(item)
-            }} end={release} />)}
+            }} end={release}>{taskMenu(item)}</TaskCard>)}
           {!items.length && <div className="lane-empty">
             <EmptyArt state={state} />
             <span>{over === state ? '松开即可移入' :

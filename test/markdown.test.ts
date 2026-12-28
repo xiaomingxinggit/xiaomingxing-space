@@ -207,9 +207,10 @@ describe('生成新文件', () => {
     expect(parse(note.raw)).toMatchObject({ kind: 'daily', title: today })
   })
 
-  it('在收件箱新建今日任务', () => {
+  it('首次建卡直接生成带 TODO 的今日日记', () => {
     const task = makeNote({ kind: 'tasks', title: '采购' }, folders, today)
-    expect(task.path).toBe('Inbox/采购.md')
+    expect(task.path).toBe('日志/日记/2026-12-26.md')
+    expect(task.raw).toBe('---\ntype: daily\n---\n\n# 2026-12-26\n\n## TODO\n- [ ] 采购 📅 2026-12-26\n')
     expect(parse(task.raw).tasks).toMatchObject([{ label: '采购', date: today, done: false }])
   })
 
@@ -219,7 +220,7 @@ describe('生成新文件', () => {
     ['done', '- [x] 采购 📅 2026-12-26\n'],
   ] as const)('在 %s 列新建今日任务', (state, raw) => {
     expect(makeNote({ kind: 'tasks', title: '采购', state }, folders, today)).toEqual({
-      path: 'Inbox/采购.md', raw,
+      path: '日志/日记/2026-12-26.md', raw: '---\ntype: daily\n---\n\n# 2026-12-26\n\n## TODO\n' + raw,
     })
   })
 
@@ -234,7 +235,7 @@ describe('生成新文件', () => {
     expect(note.path).toBe('Projects/方案 A B 讨论/项目主页.md')
     expect(note.raw).toContain('created: ' + today)
     expect(note.raw).toContain('## 项目目标')
-    expect(note.raw).toContain('## 任务')
+    expect(note.raw).not.toContain('## 任务')
     expect(parse(note.raw)).toMatchObject({ title, kind: 'projects', status: 'active', tasks: [{ label: '评审' }] })
   })
 

@@ -1,0 +1,148 @@
+.wb-pen-tray {
+  --tray-shadow: 0 2px 6px #1f232911, 0 6px 24px #1f23291a, 0 0 0 1px #1f23290d;
+  position: absolute;
+  z-index: 5;
+  left: calc(50% - 10px);
+  bottom: 18px;
+  transform: translateX(-50%);
+  display: grid;
+  grid-template-columns: 129fr 22fr 42fr 42fr 54fr;
+  align-items: center;
+  width: min(328px, 100vw - 16px);
+  height: 54px;
+  padding-inline: 20px 19px;
+  border-radius: 27px;
+  background: var(--wb-pane);
+  box-shadow: var(--tray-shadow);
+  touch-action: manipulation;
+}
+:root.dark .wb-pen-tray { --tray-shadow: 0 3px 14px #0003, 0 0 0 1px var(--wb-border); }
+.wb-pen-tray > i {
+  justify-self: center;
+  width: 1px;
+  height: 24px;
+  background: var(--wb-border);
+}
+.wb-pen-brushes {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  height: 54px;
+  clip-path: inset(-30px 0 0);
+}
+.whiteboard .wb-pen-brushes button[aria-pressed] {
+  background: transparent;
+  height: 54px;
+  position: relative;
+}
+.whiteboard .wb-pen-brushes button:not(:disabled):hover { background: transparent; }
+.wb-pen-brushes svg {
+  position: absolute;
+  top: 5px;
+  filter: drop-shadow(1px 2px 1.5px #1f232922);
+}
+.wb-pen-brushes button[aria-pressed=true] svg { transform: translateY(-28px); }
+@media (prefers-reduced-motion: no-preference) {
+  .wb-pen-brushes svg { transition: transform .18s cubic-bezier(.2,.8,.3,1); }
+}
+@media (hover: hover) {
+  .wb-pen-brushes button[aria-pressed=false]:hover svg { transform: translateY(-6px); }
+}
+.wb-pen-setting {
+  --wb-icon: 14px;
+  position: relative;
+}
+.whiteboard .wb-pen-setting > button { width: 100%; height: 38px; padding-left: 6px; gap: 0; }
+.wb-pen-setting .wb-icon-down { stroke-width: 2.4; }
+.wb-pen-setting > button[aria-expanded=true] { background: var(--wb-hover); }
+.wb-pen-setting i { width: 18px; height: 18px; border-radius: 50%; box-shadow: inset 0 0 0 1px #1f232909; }
+:root.dark .wb-pen-setting i { box-shadow: inset 0 0 0 1px #ffffff26; }
+.whiteboard .wb-pen-close {
+  width: 36px;
+  height: 36px;
+  margin-left: 4px;
+  color: var(--wb-muted);
+  border-radius: 50%;
+  justify-self: center;
+}
+.wb-pen-close .wb-icon { width: 20px; height: 20px; stroke-width: 2.3; }
+.wb-pen-popup {
+  position: absolute;
+  bottom: calc(100% + 17px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: 168px;
+  background: var(--wb-pane);
+  border-radius: 8px;
+  padding: 12px 14px;
+  box-shadow: var(--tray-shadow);
+}
+.wb-pen-popup h3 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+}
+.wb-pen-popup h3 span { font-weight: 400; font-variant-numeric: tabular-nums; }
+.wb-pen-popup input[type=range] {
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 24px;
+  margin: 0;
+  cursor: pointer;
+  touch-action: none;
+  accent-color: var(--wb-blue);
+  background: linear-gradient(90deg, var(--wb-blue) var(--progress), var(--wb-border) var(--progress)) center / 100% 4px no-repeat;
+}
+.wb-pen-popup input::-webkit-slider-thumb {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--wb-pane);
+  border: 2px solid var(--wb-blue);
+  box-shadow: 0 1px 3px #1f232927;
+}
+.wb-pen-popup input::-moz-range-thumb {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--wb-pane);
+  border: 2px solid var(--wb-blue);
+}
+.wb-pen-colors {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  grid-auto-rows: 28px;
+  margin-top: 6px;
+  row-gap: 4px;
+}
+.wb-pen-colors label { position: relative; display: grid; place-items: center; }
+.wb-pen-colors i, .wb-pen-colors .wb-icon { width: 22px; height: 22px; border-radius: 50%; }
+.wb-pen-colors i { opacity: .93; }
+.wb-pen-colors .wb-icon { border: 1px solid var(--wb-border); padding: 2px; }
+.wb-pen-colors label:focus-within .wb-icon { outline: 2px solid var(--wb-blue); outline-offset: 2px; }
+.wb-pen-colors input { position: absolute; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.whiteboard .wb-pen-colors button[aria-pressed] { background: transparent; border-radius: 50%; }
+.wb-pen-colors button:hover i { outline: 1px solid var(--wb-muted); outline-offset: 2px; }
+.wb-pen-colors button[aria-pressed=true] i { outline: 2px solid var(--wb-blue); outline-offset: 1px; }
+@media (max-width: 1050px) {
+  .wb-pen-tray { left: 50%; bottom: calc(var(--wb-y) + 56px); }
+  .whiteboard[data-library] .wb-pen-tray { left: max(50%, 500px); }
+}
+@media (max-width: 740px) {
+  .whiteboard[data-library] .wb-pen-tray { visibility: hidden; }
+}
+@media (max-width: 452px) {
+  /* 窄屏时左栏与笔盒共用水平空间，顶部保留 62px，底部为笔尖留出 154px。 */
+  .whiteboard:has(.wb-pen-tray) .wb-palette-rail {
+    max-height: calc(100dvh - 216px);
+    top: clamp(50% - 46px, 100dvh - 156px - 6.125 * var(--palette-step), 50%);
+  }
+}
+@media (max-width: 343px) {
+  .wb-pen-tray { padding-inline: 11px; }
+  .wb-pen-setting:last-of-type .wb-pen-popup { left: auto; right: -24px; transform: none; }
+}

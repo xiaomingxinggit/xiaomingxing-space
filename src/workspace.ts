@@ -17,7 +17,7 @@ export type Item = { file: Note; task: Task }
 export const columns = { todo: '待办', doing: '进行中', done: '已完成' } as const
 export const states = Object.keys(columns) as TaskState[]
 export const stateOf = (task: Task): TaskState => task.done ? 'done' : task.doing ? 'doing' : 'todo'
-export type TaskDefaults = { state: TaskState; target?: Note; day?: string; afterCreate?: (file: Note, day: string) => void }
+export type TaskDefaults = { state: TaskState; target?: Note; day?: string; afterCreate?: (day: string) => void }
 export type Write = (action: Mutation) => Promise<Note | undefined>
 export interface Actions {
   open: (file: Note, edit?: boolean) => void

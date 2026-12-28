@@ -33,7 +33,15 @@ export default defineConfig(({ mode }) => ({
   server: { host: 'localhost', cors: false, headers: { 'X-Frame-Options': 'DENY' } },
   preview: { host: 'localhost', cors: false, headers: { 'X-Frame-Options': 'DENY' } },
   resolve: { alias: { '@': path.join(import.meta.dirname, 'src') } },
-  build: { assetsInlineLimit: 0 },
+  optimizeDeps: { include: ['mermaid', '@plantuml/core', '@viz-js/viz', '@xmldom/xmldom'] },
+  worker: { format: 'es' },
+  build: {
+    assetsInlineLimit: 0,
+    // 元数据只随画板路由加载，图稿按需从本机 SVG 读取。
+    rolldownOptions: { output: { codeSplitting: { groups: [
+      { name: 'iconpark', test: /[\\/]shared[\\/]iconpark\.json$/ },
+    ] } } },
+  },
   plugins: [
     localVault(mode),
     react(),
@@ -45,7 +53,7 @@ export default defineConfig(({ mode }) => ({
         tag: 'meta',
         attrs: {
           'http-equiv': 'Content-Security-Policy',
-          content: "default-src 'self'; object-src 'none'; base-uri 'none'; frame-src 'none'",
+          content: "default-src 'self'; img-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-src 'none'",
         },
       }],
     },

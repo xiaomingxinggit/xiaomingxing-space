@@ -43,7 +43,7 @@ export function FileRow({ file, open, detail = false, ...props }: React.Componen
   )
 }
 
-export function TaskRow({ file, task, actions }: Item & { actions: Actions }) {
+export function TaskRow({ file, task, actions, children }: Item & { actions: Actions; children?: ReactNode }) {
   const disabled = actions.disabled || file.readOnly
   const name = task.label || file.title
   const toggle = () => actions.toggle({ file, task })
@@ -60,6 +60,7 @@ export function TaskRow({ file, task, actions }: Item & { actions: Actions }) {
       </button>
       <button title={file.path} className={'tag ' + fileColor(file)}
         onClick={() => actions.open(file)}>{source}</button>
+      {children}
     </div>
   )
 }

@@ -148,7 +148,7 @@ export function AttachmentPreview({ file, vaultName, close, missing }: {
             : type === 'image' ? <img {...source} alt={name} />
               : type === 'video' ? <video {...source} controls playsInline preload="metadata" />
                 : type === 'audio' ? <audio {...source} controls preload="metadata" />
-                  : ['txt', 'csv', 'json', 'log', 'yaml', 'yml'].includes(ext) ? <TextPreview file={file} />
+                  : ['txt', 'csv', 'json', 'log', 'yaml', 'yml', 'md'].includes(ext) ? <TextPreview file={file} />
                     : <><AssetIcon file={file} large /><p>{obsidian ? '可用 Obsidian 查看此文件' : '此格式可下载后查看'}</p></>}
       </div>
       <div className="asset-details">
@@ -181,12 +181,13 @@ export function Attachments({ vault, projects, upload, disabled }: {
     const names = new Map<string, Project>()
     for (const project of projects) {
       for (const asset of project.attachments) names.set(asset.path, project)
+      if (project.canvas) names.set(project.canvas.path, project)
     }
     return names
   }, [projects])
   const publicCount = assets.filter(file => file.path.startsWith('_Attachments/')).length
   const other = assets.length - publicCount - owners.size
-  const options = projects.filter(p => p.dir && p.attachments.length)
+  const options = projects.filter(p => p.dir && (p.attachments.length || p.canvas))
   const missing = selected.startsWith('project:') && !options.some(p => 'project:' + p.home.path === selected)
   const current = missing ? '' : selected
   if (selected !== current) setSelected(current)

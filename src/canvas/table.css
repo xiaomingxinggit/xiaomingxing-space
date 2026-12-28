@@ -1,0 +1,161 @@
+.wb-table { display: grid; width: 100%; height: 100%; position: relative; }
+.wb-table > div { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+.wb-table > div > span {
+  position: absolute; left: 50%; top: 50%; transform-origin: 0 0; display: block;
+  overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.4;
+}
+.wb-plane[data-writing-cell] .wb-node[data-picked] [data-cell][data-active] > span { visibility: hidden; }
+.wb-format.wb-float[data-grid] { height: 40px; gap: 0; padding: 3px; }
+.wb-format.wb-float[data-grid] > button { width: 32px; min-width: 32px; padding: 0; gap: 2px; }
+.wb-format.wb-float[data-grid] > button:has(.wb-icon-down) { width: 40px; }
+.wb-format.wb-float[data-grid] > button:has(.wb-font-value) { width: 76px; }
+.wb-format.wb-float[data-grid] > i { margin-inline: 2px; }
+
+.wb-table-tools { position: absolute; pointer-events: none; }
+.wb-table-axis, .wb-table-segment { display: contents; }
+.wb-table-tools :is(button, [data-table-grip], [data-table-resize]) {
+  position: absolute;
+  pointer-events: auto;
+  touch-action: none;
+}
+.wb-table-tools .wb-table-preview { inset: 0; outline: calc(1.5px * var(--inv)) solid #3370ff; }
+.wb-overlays:has(> .wb-table-tools) > .wb-box { z-index: 1; }
+.wb-plane:has(.wb-table-preview) > .wb-node[data-picked][data-kind=table],
+.wb-overlays:has(.wb-table-preview) > .wb-box { visibility: hidden; }
+.whiteboard .wb-table-tools [data-table-track] {
+  background: var(--wb-hover);
+  border-radius: calc(2px * var(--inv));
+  padding: 0;
+  cursor: pointer;
+}
+.whiteboard .wb-table-tools [data-table-track]:not(:disabled):hover { background: #bbceff; }
+[data-table-track=col] { height: calc(10px * var(--inv)); top: calc(-11px * var(--inv)); }
+[data-table-track=row] { width: calc(10px * var(--inv)); left: calc(-11px * var(--inv)); }
+.whiteboard .wb-table-tools [data-table-insert], .wb-table-tools [data-table-grip] {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  cursor: pointer;
+  transform: translate(-50%, -50%) scale(var(--inv));
+}
+[data-table-insert=col] { top: calc(-16px * var(--inv)); }
+[data-table-insert=row] { left: calc(-16px * var(--inv)); }
+.whiteboard .wb-table-tools [data-table-insert]:not(:disabled):hover { background: transparent; }
+[data-table-insert] span {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--wb-muted);
+}
+[data-table-insert]:is(:hover, :focus-visible) span {
+  width: 18px;
+  height: 18px;
+  background: linear-gradient(white, white) center / 10px 1.5px no-repeat,
+    linear-gradient(white, white) center / 1.5px 10px no-repeat, #3370ff;
+}
+.wb-table-tools [data-table-grip] {
+  left: calc(17px * var(--inv));
+  top: calc(-20px * var(--inv));
+  color: var(--wb-muted);
+  cursor: grab;
+}
+.wb-table-tools [data-table-grip]:hover { color: #3370ff; }
+.wb-table-tools [data-table-grip] svg { pointer-events: none; }
+[data-table-resize=col] {
+  cursor: col-resize;
+  top: 0;
+  height: 100%;
+  width: calc(8px * var(--inv));
+  transform: translateX(-50%);
+}
+[data-table-resize=row] {
+  cursor: row-resize;
+  left: 0;
+  width: 100%;
+  height: calc(8px * var(--inv));
+  transform: translateY(-50%);
+}
+/* 留出四角的整表缩放柄。拖动后需要让尺寸标签伸出表格。 */
+[data-table-resize=col]:not([data-dragging]) { clip-path: inset(min(25%, 9px * var(--inv)) 0); }
+[data-table-resize=row]:not([data-dragging]) { clip-path: inset(0 min(25%, 9px * var(--inv))); }
+[data-table-resize]:is(:hover, :focus-visible, [data-dragging]) {
+  outline: 0;
+  background: linear-gradient(#3370ff, #3370ff) center no-repeat;
+  background-size: calc(2px * var(--inv)) 100%;
+}
+[data-table-resize=row]:is(:hover, :focus-visible, [data-dragging]) { background-size: 100% calc(2px * var(--inv)); }
+[data-table-resize] span {
+  position: absolute;
+  z-index: 1;
+  left: 100%;
+  top: 100%;
+  background: #3370ff;
+  color: white;
+  font: 12px/1.5 system-ui;
+  padding: 1px 6px;
+  white-space: nowrap;
+  border-radius: 4px;
+  transform: scale(var(--inv)) translate(5px, 5px);
+  transform-origin: top left;
+}
+.whiteboard[data-tool=hand] .wb-table-tools :is(button, [data-table-grip], [data-table-resize]) { pointer-events: none; }
+@media (pointer: coarse) {
+  .whiteboard .wb-table-tools [data-table-insert] { width: 24px; height: 24px; }
+  .wb-table-tools [data-table-grip] { left: calc(25px * var(--inv)); }
+  [data-table-insert] span { width: 8px; height: 8px; }
+  [data-table-resize=col] { width: calc(12px * var(--inv)); }
+  [data-table-resize=row] { height: calc(12px * var(--inv)); }
+}
+
+[data-table-title], .wb-editing.wb-table-title-input {
+  position: absolute;
+  top: -40px;
+  left: 0;
+  width: max-content;
+  max-width: 100%;
+  height: 24px;
+  font: 400 14px/24px var(--wb-font, sans-serif);
+  text-align: left;
+  color: var(--wb-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wb-table-title-layer { position: absolute; z-index: 3; pointer-events: none; }
+.wb-editing.wb-table-title-input {
+  width: 100%;
+  border: 0;
+  outline: 1px solid #3370ff;
+  background: var(--wb-pane);
+  padding: 0;
+  pointer-events: auto;
+  text-overflow: clip;
+}
+.wb-table-tools[data-titled] [data-table-grip] {
+  left: calc(-16px * var(--inv));
+  top: calc(-32px * var(--inv));
+}
+.whiteboard .wb-format button.wb-drop-track { color: #f54a45; }
+.whiteboard .wb-table-tools [data-table-track] { cursor: grab; }
+.whiteboard .wb-table-tools [data-table-track][aria-pressed=true]:not(:disabled) { background: #3370ff; }
+.whiteboard .wb-table-tools [data-table-track]:active { cursor: grabbing; }
+.whiteboard .wb-table-tools [data-table-track][aria-pressed=true]::after {
+  content: "";
+  width: 10px;
+  height: 4px;
+  display: block;
+  position: absolute;
+  left: 50%; top: 50%;
+  background: radial-gradient(circle at center, white 1px, transparent 1.3px) 0 0 / 3.33px 4px;
+  transform: translate(-50%, -50%) scale(var(--inv));
+}
+.whiteboard .wb-table-tools [data-table-track=row][aria-pressed=true]::after {
+  transform: translate(-50%, -50%) scale(var(--inv)) rotate(90deg);
+}
+[data-table-drop], [data-equal-guide] { position: absolute; background: #3370ff; pointer-events: none; z-index: 3; }
+[data-table-drop=col] { height: 100%; width: calc(3px * var(--inv)); transform: translateX(-50%); }
+[data-table-drop=row] { width: 100%; height: calc(3px * var(--inv)); transform: translateY(-50%); }
+[data-equal-guide=col] { top: 50%; height: calc(2px * var(--inv)); }
+[data-equal-guide=row] { left: 50%; width: calc(2px * var(--inv)); }

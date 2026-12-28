@@ -1,0 +1,21 @@
+.wb-plane ::highlight(wb-match) { background-color: #ffe66a; color: #1f2329; }
+.wb-plane ::highlight(wb-current) { background-color: #e94242; color: white; }
+.wb-locator .wb-replace { padding-left: 34px; border-top: 1px solid var(--wb-border); }
+.wb-locator .wb-replace button:disabled { color: var(--wb-muted); }
+.wb-locator p[role=alert] { color: #d83931; }
+.wb-locator .wb-find-results {
+  max-height: 209px;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.wb-locator .wb-find-results button { height: 34px; padding: 8px 10px; text-align: left; gap: 8px; }
+.wb-find-results button > span { flex: 1; min-width: 0; }
+.wb-find-results mark { background: #ffe66a; color: #1f2329; border-radius: 2px; }
+.wb-find-results [aria-current=true] mark { background: #e94242; color: white; }
+.wb-find-results small { font-variant-numeric: tabular-nums; }
+@media (max-width: 740px), (max-height: 700px) {
+  .wb-locator .wb-find-results { max-height: 141px; }
+}
+@media (max-height: 460px) {
+  .wb-locator .wb-find-results { max-height: 39px; }
+}

@@ -17,13 +17,24 @@ it('首页、管理面板与TODO按文件夹归属，子文档不会算作独立
   const projects = groupProjects([extra, old, note('摄影集/资料/其他.md', '另一个'), home, doc], [
     { path: '03_Projects/摄影/附件/海报.png', size: 7, mtime: 30, id: 'a' },
     { path: '03_Projects/摄影集/海报.png', size: 1, mtime: 40, id: 'b' },
+    { path: '03_Projects/摄影/资料/旧参考.pdf', size: 3, mtime: 28, id: 'c' },
+    { path: '03_Projects/摄影/旧目录/样片.mp4', size: 10, mtime: 25, id: 'd' },
   ], '03_Projects')
   expect(projects).toHaveLength(2)
   expect(projects[0]).toMatchObject({ home, dir: '03_Projects/摄影', done: 1, updated: 30,
-    goal: '整理采集的素材', attachments: [{ id: 'a' }] })
-  expect(projects[0].documents.map(f => f.title).sort()).toEqual(['会议', '路线'])
+    goal: '整理采集的素材', attachments: [{ id: 'a' }, { id: 'c' }, { id: 'd' }] })
+  expect(projects[0]).not.toHaveProperty('files')
   expect(projects[0].tasks.map(t => t.file.title).sort()).toEqual(['会议', '摄影', '路线'])
-  expect(projects[1]).toMatchObject({ home: old, documents: [], attachments: [] })
+  expect(projects[1]).toMatchObject({ home: old, attachments: [] })
+})
+
+it('更新画板计入项目最近修改，画板本身不算额外的项目附件', () => {
+  const home = note('摄影/项目主页.md', '摄影', true)
+  const other = { ...note('旅行/项目主页.md', '旅行', true), mtime: 28 }
+  const board = { path: '03_Projects/摄影/项目画板.canvas', size: 12, mtime: 30, id: 'a' }
+  const projects = groupProjects([home, other], [board], '03_Projects')
+  expect(projects.map(p => p.label)).toEqual(['摄影', '旅行'])
+  expect(projects[0]).toMatchObject({ canvas: board, updated: 30, attachments: [] })
 })
 
 it('项目目标保留多行正文，同名项目可按所在目录区分，任务不混入目标', () => {
@@ -37,13 +48,16 @@ it('项目目标保留多行正文，同名项目可按所在目录区分，任�
   expect(first.title).toBe('摄影')
 })
 
-it('结束项目的所有任务退出日常统计，暂停、无项目与相近路径不受影响', () => {
+it('普通 TODO 始终排除项目根目录、资料、已结束和旧版项目，切换项目时任务仍可查看', () => {
   const home = note('摄影/项目主页.md', '摄影', true)
   const doc = note('摄影/资料/路线.md', '路线')
   const paused = { ...note('摄影集/项目主页.md', '摄影集', true), status: 'paused' }
   const solo = { ...note('旧项目.md', '旧项目', true), status: 'completed' }
-  const independent = note('草稿.md', '草稿')
-  const files = [home, doc, paused, solo, independent]
+  const independent = { ...note('草稿.md', '草稿'), path: '00_Inbox/草稿.md' }
+  const diary = { ...note('日记.md', '日记'), path: '01_Daily/2026-12-27.md' }
+  const orphan = note('已移走/TODO/2026-12-27.md', '孤立项目任务')
+  const similar = { ...note('记事.md', '记事'), path: '03_Projects备忘/手写.md' }
+  const files = [home, doc, paused, solo, independent, diary, orphan, similar]
   home.raw = home.raw.replace('type: project', 'type: project\nmode: ongoing')
     .replace('## 任务', '## 当前重点\n\n筛片\n\n## 项目历程\n\n- 2026-12-26 · 已终止 · 设备故障\n\n## 任务')
   for (const status of ['stopped', 'completed', 'active']) {
@@ -54,8 +68,8 @@ it('结束项目的所有任务退出日常统计，暂停、无项目与相近�
     expect(project).not.toHaveProperty('focus')
     expect(project.history[0]).toMatchObject({ date: '2026-12-26', status: '已终止', reason: '设备故障' })
     expect(project.tasks).toHaveLength(2)
-    expect(everydayTasks(files, groups).map(t => t.file.title)).toEqual(
-      status === 'active' ? ['摄影', '路线', '摄影集', '草稿'] : ['摄影集', '草稿'])
+    expect(everydayTasks(files, '03_Projects').map(t => t.file.title)).toEqual(['草稿', '日记', '记事'])
+    expect(groups.find(p => p.home === paused)?.tasks).toHaveLength(1)
   }
 })
 

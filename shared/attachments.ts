@@ -27,7 +27,7 @@ export function assetKind(path: string): AssetKind {
   if (/^(svg|heic|heif|tiff?|psd|raw|dng|cr2|nef|arw)$/.test(ext)) return 'image'
   if (/^(mkv|avi|mpeg|mpg|flv|wmv)$/.test(ext)) return 'video'
   if (/^(aac|aiff|wma|amr)$/.test(ext)) return 'audio'
-  if (/^(pdf|docx?|pptx?|xlsx?|csv|txt|rtf|odt|odp|ods|pages|epub|canvas|base)$/.test(ext)) return 'document'
+  if (/^(pdf|docx?|pptx?|xlsx?|csv|txt|md|rtf|odt|odp|ods|pages|epub|canvas|base)$/.test(ext)) return 'document'
   if (/^(zip|rar|7z|gz|tar|bz2|xz|tgz)$/.test(ext)) return 'archive'
   return 'other'
 }

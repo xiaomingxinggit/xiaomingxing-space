@@ -1,0 +1,12 @@
+.wb-frame-title {
+  position: absolute;
+  white-space: pre;
+  overflow: hidden;
+}
+.wb-plane[data-writing] .wb-node[data-picked] .wb-frame-title { visibility: hidden; }
+.wb-editing.wb-frame-title {
+  padding-block: 0;
+  border: 0;
+  transform-origin: top left;
+  box-shadow: inset 0 0 0 1.5px #3370ff;
+}

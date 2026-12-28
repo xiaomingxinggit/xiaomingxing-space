@@ -2,17 +2,17 @@
 
 ## 用户目标
 
-项目是 Space 的主要功能。把散落在本地文件中的目标、阶段、任务、资料、附件汇总成一个独立的项目面板。个人用户可以在 Web 中管理多个项目，在 Obsidian 中直接读写。用户明确把难点和项目复盘留到以后，本次不创建对应目录、页面、文件或关联接口。
+项目是 Space 的主要功能。把散落在本地文件中的目标、阶段、任务和附件汇总成一个独立的项目面板。个人用户可以在 Web 中管理多个项目，在 Obsidian 中直接读写。用户明确把难点和项目复盘留到以后，本次不创建对应目录、页面、文件或关联接口。
 
 ## 设计取舍
 
-参考 [Asana 项目概览](https://help.asana.com/s/article/project-overview-tab)集中展示项目目标与资源，参考 [Linear 里程碑](https://linear.app/docs/project-milestones)用阶段成果和目标日期表达进度，参考 [Linear 项目更新](https://linear.app/docs/initiative-and-project-updates)保留带日期的推进记录。参考 [GitHub Projects](https://docs.github.com/en/issues/planning-and-tracking-with-projects/learning-about-projects/about-projects)让不同视图共享同一份任务数据。项目看板汇总信息，具体任务只在 TODO 操作。
+参考 [Asana 项目概览](https://help.asana.com/s/article/project-overview-tab)集中展示项目目标与资源，参考 [Linear 里程碑](https://linear.app/docs/project-milestones)用阶段成果和目标日期表达进度，参考 [Linear 项目更新](https://linear.app/docs/initiative-and-project-updates)保留带日期的推进记录。参考 [GitHub Projects](https://docs.github.com/en/issues/planning-and-tracking-with-projects/learning-about-projects/about-projects)让不同视图共享同一份任务数据。项目详情页汇总信息，具体任务只在 TODO 操作。
 
 ## 立项、推进与收尾
 
-- 立项时选择「目标型」或「持续运营」，填写名称，目标选填。每个项目有 `03_Projects/<项目>/项目主页.md`、`资料/` 和 `附件/`，不会覆盖同名文件或自动搬迁旧版项目。
-- 目标型显示任务完成比例，运营型显示累计完成和未完成数。项目总览按状态统计和筛选，支持按名称、路径、类型或目标检索。点击进度打开限定到该项目的 TODO。资料里的任务也按同一归属汇总。
-- 项目页强调项目目标、最近进展、里程碑和文件。阶段成果可安排目标日期、编辑、达成或撤回。采用普通 Markdown 列表，保持独立于任务复选框。更新进展只填写本次推进的内容。带日期的进展和阶段变化写入项目历程。不自动推断任务完成等于项目完成。
+- 立项时选择「目标型」或「持续运营」，填写名称，目标选填。每个项目有 `03_Projects/<项目>/项目主页.md`、`TODO/`、`里程碑/`、`项目历程/` 和 `附件/`，不会覆盖同名文件或自动搬迁旧版项目。
+- 目标型显示任务完成比例，运营型显示累计完成和未完成数。项目总览按状态统计和筛选，支持按名称、路径、类型或目标检索。点击进度打开限定到该项目的 TODO。项目画板和附件不产生任务。
+- 项目页强调项目目标、最近进展、里程碑和文件。阶段成果可安排目标日期、编辑、达成或撤回。里程碑一项一份 Markdown，独立于任务复选框。更新进展只填写本次推进的内容。带日期的进展和阶段变化写入项目历程。不自动推断任务完成等于项目完成。
 - 进行中、已暂停、已完成、已终止（墓碑）由用户切换。完成和终止要填写成果或终止原因。已完成或已终止的项目退出日常 TODO、侧栏待办数字和首页项目与任务统计；暂停不等于结束。点击项目进度可回看已结束项目的任务。恢复后重新计入，原始 Markdown 和历程保留。真实文件数和热力图不删除历史。
 - 所有操作受原文件版本和备份保护。复杂 YAML、重名标题、外部编辑、只读目录和移走的项目不得被自动覆盖。对个人库只做只读验证。
 

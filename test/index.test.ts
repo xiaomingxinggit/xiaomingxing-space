@@ -211,6 +211,19 @@ it('拒绝接管已有的无关 SQLite 数据库', () => {
   })
 })
 
+it('升级后清除旧索引中的附件任务，不改附件原文和搜索结果', () => {
+  const attachment = { ...project, path: '项目/摄影/附件/手册.md', raw: '# 说明\n- [ ] 示例' }
+  withIndex(index => index.sync([attachment], folders))
+  withDatabase(db => {
+    db.prepare('UPDATE notes SET folders = ?').run(JSON.stringify({ ...folders, projectLayout: 3, dailyTaskDate: 2 }))
+    db.prepare("INSERT OR REPLACE INTO tasks (path, line, label, done) VALUES (?, 2, '示例', 0)").run(attachment.path)
+  })
+  withIndex(index => {
+    expect(index.sync([attachment], folders)).toMatchObject([{ ...attachment, tasks: [] }])
+    expect(index.search('示例')).toEqual([attachment.path])
+  })
+})
+
 it('旧日记即使正文未变化也能按文件名重算默认任务日期，再次扫描不重复', () => {
   const day = { ...project, path: 'Daily/2024-01-01 归档/2024-02-29.md', raw: '# 日记\n- [ ] 早起\n- [x] 阅读 📅 2024-03-01' }
   withIndex(index => index.sync([day], folders))
