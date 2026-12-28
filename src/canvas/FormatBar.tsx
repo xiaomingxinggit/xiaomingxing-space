@@ -14,7 +14,7 @@ import { AtPoint } from './BoardMenus'
 import { nodeStyle } from './drawing'
 import { EdgeFormat } from './EdgeFormat'
 import { convertFigure } from './figurePaint'
-import { FigureControls, FigureOptions, FontSizeOptions } from './FigureOptions'
+import { FigureControls, FigureOptions, FontSizeOptions, StickyFontSize } from './FigureOptions'
 import { ShapePaint, type PaintPreview } from './ShapePaint'
 import { NodeActions } from './NodeActions'
 import type { Align } from './boardCommands'
@@ -121,6 +121,10 @@ export function FormatBar({ hasStyle = false, box, range, writing, signature, mu
         { x: innerWidth, y: innerHeight })
       const { x } = place
       let y = place.y
+      if (node?.shape === 'sticky' && innerWidth > 740) {
+        const above = box.y - el.offsetHeight - 34
+        if (above >= 76 && above + el.offsetHeight <= innerHeight - 70) y = above
+      }
       if (isImage && innerWidth > 740) {
         const below = box.y + box.height + 34
         const room = below + el.offsetHeight < innerHeight - 66 && !obstacles.some(o =>
@@ -196,12 +200,14 @@ export function FormatBar({ hasStyle = false, box, range, writing, signature, mu
   const tint = node?.material?.startsWith('iconpark:')
   const isText = first.type === 'text' && first.shape !== 'pen'
   function button(name: Popup, title: string, icon?: SymbolName, children?: ReactNode) {
+    const stickySize = sticky && name === 'size'
     const show = (el: HTMLElement) => {
-      const r = el.getBoundingClientRect(), frame = bar.current!.getBoundingClientRect()
+      const r = (el.closest('.wb-sticky-size') ?? el).getBoundingClientRect(), frame = bar.current!.getBoundingClientRect()
       setOffer(undefined)
-      setPopup({ name, point: { x: Math.max(frame.left, Math.round(r.x + r.width / 2 - 102)), y: frame.bottom + 8 } })
+      const x = Math.max(frame.left, Math.round(r.x + r.width / 2 - (stickySize ? 37 : 102)))
+      setPopup({ name, point: { x, y: frame.bottom + 8 } })
     }
-    return <button aria-label={title} title={title} aria-pressed={key === name} aria-expanded={key === name}
+    const trigger = <button aria-label={title} title={title} aria-pressed={key === name} aria-expanded={key === name}
       onPointerEnter={e => {
         if (e.pointerType !== 'mouse' || !key || name === key) return
         const el = e.currentTarget
@@ -212,7 +218,8 @@ export function FormatBar({ hasStyle = false, box, range, writing, signature, mu
         clearTimeout(hover.current)
         if (key === name) setPopup(undefined)
         else show(e.currentTarget)
-      }}>{icon && <BoardIcon name={icon} />}{children}</button>
+      }}>{icon && <BoardIcon name={icon} />}{stickySize ? <BoardIcon name="down" /> : children}</button>
+    return stickySize ? <StickyFontSize node={first} patch={patch}>{trigger}</StickyFontSize> : trigger
   }
   function offerPeers() {
     if (!syncPeers || mindRoot || node?.shape !== 'mind' || !bar.current) return
@@ -232,7 +239,8 @@ export function FormatBar({ hasStyle = false, box, range, writing, signature, mu
     e.preventDefault()
     document.querySelector<HTMLElement>('.wb-editing')?.focus({ preventScroll: true })
   }}>
-    <div className="wb-format wb-float" data-grid={table || undefined} role="toolbar" aria-label="编辑所选内容" ref={bar}>
+    <div className="wb-format wb-float" data-grid={table || undefined} data-sticky={sticky && !locked || undefined}
+      role="toolbar" aria-label="编辑所选内容" ref={bar}>
       {locked ? <Btn name="解锁" icon="unlock" onClick={() => act('lock')}>解锁</Btn> : <>
         {frame && <Btn icon="text" name="重命名标题" onClick={edit} />}
         {node?.type === 'file' && !isImage && <Btn name="打开附件" icon="file" onClick={edit} />}
@@ -271,8 +279,8 @@ export function FormatBar({ hasStyle = false, box, range, writing, signature, mu
         {table && cell && selectedTrack && <TableActions node={node} cell={cell} patch={replace} after />}
         {node?.shape === 'mind' && <><i />{button('content', '添加内容', 'addContent', <BoardIcon name="down" />)}</>}
         {!isImage && !isText && button('opacity', '不透明度', 'opacity')}
-        {sticky && <Btn name={node.signature ? '隐藏署名' : '显示署名'} icon="signature" active={!!node.signature}
-          onClick={() => replace({ ...node, signature: node.signature ? undefined : signature })} />}
+        {sticky && <><i /><Btn name={node.signature ? '隐藏署名' : '显示署名'} icon="signature" active={!!node.signature}
+          onClick={() => replace({ ...node, signature: node.signature ? undefined : signature })} /></>}
         {node && !isImage && !frame && !isText && <Btn name="旋转 90 度" icon="rotate"
           onClick={() => replace({ ...node, angle: ((node.angle ?? 0) + 90) % 360 })} />}
         <i />
@@ -281,14 +289,15 @@ export function FormatBar({ hasStyle = false, box, range, writing, signature, mu
     </div>
     {offer && syncPeers && !locked && <PeerOffer at={offer} below={offer.y >= box.y + box.height} close={() => setOffer(undefined)}
       apply={() => { setOffer(undefined); syncPeers() }} />}
-    {popup && <AtPoint anchorY={popup.point.y - 56} point={popup.point} name="格式选项" className="wb-menu wb-styles">
+    {popup && <AtPoint anchorY={popup.point.y - 56} point={popup.point} name="格式选项"
+      className={'wb-menu wb-styles' + (sticky && key === 'size' ? ' wb-sticky-sizes' : '')}>
       {key === 'material' && node && <MaterialBrowser close={() => setPopup(undefined)}
         replace={item => replace(swapMaterial(node, item))} />}
       {key === 'ink' && <TextColors node={styled} patch={patch} />}
       {(key === 'border' && node?.shape !== 'pen' || key === 'fill' && !table)
         && <ShapePaint key={key} mode={key} node={first} patch={patch} change={change} preview={previewStyle} />}
       {key === 'fill' && table && <Colors value={style.fill} transparent apply={fill => patch({ fill })} />}
-      {key === 'size' && <FontSizeOptions node={first} patch={patch} />}
+      {key === 'size' && <FontSizeOptions node={first} patch={patch} compact={sticky} />}
       {key === 'text' && <Paragraph node={styled} table={table} patch={patch} link={() => act('textLink')} />}
       {key === 'topic' && node && <MindShapePicker node={node} choose={shape => {
         if (topicShape(node) === shape) return setPopup(undefined)

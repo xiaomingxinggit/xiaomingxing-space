@@ -28,6 +28,7 @@ type Config = {
   allowCopy: (next: CanvasDocument) => boolean
   moved: (next: CanvasDocument, delta: Point, added?: string[]) => void
   placeLinked: (doc: CanvasDocument) => void
+  placeSticky: (doc: CanvasDocument, source: CanvasNode, side: Side) => void
   changeText: (id: string, cell?: string) => void; prefs: Preferences
   insertMenu: (point: Point) => void; context: (point: Point, editCell?: string) => void; quick: (request: QuickRequest) => void
   activeCell?: string; cell: (cell?: string) => void; child: () => void
@@ -172,7 +173,11 @@ export function useBoardPointer(config: Config) {
       return
     }
     if (bend !== undefined && edge) return set({ kind: 'bend', edge })
-    if (port && selected) return set({ kind: 'line', link: { start: selected, side: port as Side } })
+    if (port && selected) {
+      // 续写时新便签的反向加号恰好在触点下，阻止触屏合成的鼠标按下再次移走焦点。
+      if (e.pointerType === 'touch' && selected.shape === 'sticky' && prefs.quick) e.preventDefault()
+      return set({ kind: 'line', link: { start: selected, side: port as Side } })
+    }
     if (end && edge) {
       const reverse = end === 'from'
       const fixed = doc.nodes.find(n => n.id === (reverse ? edge.toNode : edge.fromNode))!
@@ -395,6 +400,7 @@ export function useBoardPointer(config: Config) {
       if (finish && tool === 'select' && prefs.quick && !replace && side && 'id' in start && (!dragged || !target)) {
         if (dragged) return config.quick({ point, source: start, side })
         if (start.shape === 'mind') return config.child()
+        if (start.shape === 'sticky') return config.placeSticky(original, start, side)
         const created = quickShape(original, start, side)
         if (created !== original) {
           config.placeLinked(created)

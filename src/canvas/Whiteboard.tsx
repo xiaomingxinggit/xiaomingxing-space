@@ -4,7 +4,7 @@ import type { Attachment, Snapshot } from '../../shared/vault'
 import type { Project } from '../../shared/projects'
 import { fileCards, isPicture, pictureSize } from './boardPictures'
 import { useUnsaved, type Refresh, type Upload } from '../useVault'
-import { bounds, center, copySelection, translateCopy, emptyBoard, offset, pastedSelection, placeBlock, protectedMind, screenPoint, uid,
+import { bounds, center, clamp, copySelection, translateCopy, emptyBoard, offset, pastedSelection, placeBlock, protectedMind, screenPoint, uid,
   viewFor, worldPoint, zoomAt, type Box, type View } from './boardModel'
 import { arrange, branch, deleteItems, expandSelection, groupItems, lockItems, nudgeLayer,
   quickShape, showDocument, toggleBranch, type BranchKind } from './boardCommands'
@@ -15,6 +15,7 @@ import { cutDetail, cutItems } from './boardCut'
 import { captionLink, LinkPreview, textLink, TextLinkDialog, type TextLink } from './TextLink'
 import { BoardRelations } from './BoardRelations'
 import { rotatedBox } from './boardGeometry'
+import { stickyNeighbor } from './stickyNeighbor'
 import { connect, presetNode, type QuickRequest } from './boardGesture'
 import { BoardArt, position } from './BoardArt'
 import { PlacementPreview } from './PlacementPreview'
@@ -144,6 +145,8 @@ export function Whiteboard(props: Props) {
   // 空白双击文本首次输入之前只在编辑器内存在。导图和便签的布局随输入更新。
   const doc = editing && draft === file.doc ? editing.original : draft
   const snapshot = () => draft
+  // 新建的空便签也会自动保存，编辑器失焦提交之前就应允许撤销。
+  const pendingCreation = editing?.created && draft !== file.doc
   const titleEditor = editing?.cell === '$title' || editing?.original.nodes.some(n => n.id === editing.id && isSection(n))
   const history = useEditingHistory(titleEditor ? undefined : editing, range, entry => {
     setEditing(entry.state)
@@ -753,6 +756,35 @@ export function Whiteboard(props: Props) {
         return
     }
   }
+  function revealSticky(note: CanvasNode) {
+    // 连续输入时只平移越界的方向，保留同一行的高度和当前缩放。
+    const box = figureBounds(note)
+    const p = screenPoint(view, box)
+    const left = inset + (narrow ? 64 : 96)
+    const top = 100
+    const maxX = innerWidth - right - 36 - box.width * view.zoom
+    const maxY = innerHeight - 84 - box.height * view.zoom
+    if (maxX < left || maxY < top) return revealPart([note], false)
+    const dx = clamp(p.x, left, maxX) - p.x
+    const dy = clamp(p.y, top, maxY) - p.y
+    if (dx || dy) setView({ ...view, x: view.x + dx, y: view.y + dy })
+  }
+  function placeSticky(base: CanvasDocument, source: CanvasNode, side: Side, advance = false) {
+    if (locked || editing?.composing || source.locked) return
+    const note = stickyNeighbor(base, source, side, signature, advance)
+    if (!note) return notify('新便签超出画板范围，请调整位置。')
+    const next = { ...base, nodes: [...base.nodes, note] }
+    if (!allowCopy(next)) return
+    // Tab 不会触发鼠标失焦。先独立提交上张的文字，确保撤销新便签时保留上一张。
+    if (advance) file.recordDraft(base)
+    close()
+    select([note.id])
+    revealSticky(note)
+    updateEditing(editingFor(next, note.id, undefined, true))
+  }
+  function nextSticky() {
+    if (node?.shape === 'sticky' && editing?.id === node.id) placeSticky(doc, node, 'right', true)
+  }
   function placeLinked(next: CanvasDocument) {
     const last = next.nodes.at(-1)!
     if (last.shape === 'sticky') {
@@ -784,7 +816,7 @@ export function Whiteboard(props: Props) {
       const ids = added ?? recentCopy.current?.ids
       if (ids) recentCopy.current = { doc: next, ids, delta: { x: Math.round(delta.x), y: Math.round(delta.y) } }
     },
-    commit: file.edit, changeText: type, insert, placeLinked, closeMenu: close, prefs, context, activeCell: cell, cell: setCell, child: () => mind('child'),
+    commit: file.edit, changeText: type, insert, placeLinked, placeSticky, closeMenu: close, prefs, context, activeCell: cell, cell: setCell, child: () => mind('child'),
     insertMenu: point => { setInsertPreview(undefined); setContextAt(point); setMenu('insert') },
     quick: value => { setRequest(value); setMenu('quick') } })
   const transfer = useBoardTransfer({ doc, visible, selection, cell, isolated, project, locked, notify, close, active: file.active,
@@ -940,7 +972,7 @@ export function Whiteboard(props: Props) {
       {arranging && <BatchLayout {...{ selection, notify }} initialTidy={batch === 'tidy'} doc={doc} nodes={layoutNodes} view={view} setView={setView}
         space={space || tool === 'hand'} preview={setBatchDraft} edit={file.edit} exit={exitBatch} />}
       {activeTool === 'eraser' && pointer.hover && <div className="wb-eraser" style={{ left: pointer.hover.x, top: pointer.hover.y }} />}
-      {editing && <BoardEditor travel={history.travel} range={range} onRange={setRange} link={openTextLink} state={editing} preview={node} view={view} notify={notify} update={updateEditing} finish={finish} branch={mind}
+      {editing && <BoardEditor travel={history.travel} range={range} onRange={setRange} link={openTextLink} state={editing} preview={node} view={view} notify={notify} update={updateEditing} finish={finish} branch={mind} nextSticky={nextSticky}
         cancel={() => { file.preview(); setEditing(undefined); if (!isFigure(node?.shape)) select([]) }} save={save} />}
     </div>
     <nav className="wb-nav wb-float" aria-label="项目画板导航">
@@ -968,9 +1000,9 @@ export function Whiteboard(props: Props) {
       close={() => setLibrary(false)} insert={insertSymbol} />}
     <div className="wb-footer">
       {tools && <div className="wb-float" onMouseDown={e => { if (editing && (history.undo || history.redo)) e.preventDefault() }}>
-        <Btn icon="undo" name="撤销" title="撤销 (Ctrl + Z)" disabled={locked || editing?.composing || !(history.undo || !history.redo && file.canUndo)}
+        <Btn icon="undo" name="撤销" title="撤销 (Ctrl + Z)" disabled={locked || editing?.composing || !(history.undo || !history.redo && (pendingCreation || file.canUndo))}
           onClick={() => { if (!history.travel(false)) travel(false) }} />
-        <i /><Btn icon="redo" name="重做" title="重做 (Ctrl + Shift + Z)" disabled={locked || editing?.composing || !(history.redo || !history.undo && file.canRedo)}
+        <i /><Btn icon="redo" name="重做" title="重做 (Ctrl + Shift + Z)" disabled={locked || editing?.composing || !(history.redo || !history.undo && !pendingCreation && file.canRedo)}
           onClick={() => { if (!history.travel(true)) travel(true) }} />
       </div>}
       <div className="wb-float">

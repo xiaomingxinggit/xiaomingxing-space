@@ -1,5 +1,6 @@
 import { memo, useMemo } from 'react'
 import type { CanvasDocument, CanvasEdge, CanvasNode, Side } from '../../shared/board-types'
+import { stickyNeighbor } from './stickyNeighbor'
 import { quickShape } from './boardCommands'
 import { connect, type QuickRequest } from './boardGesture'
 import { FigurePath, position } from './BoardArt'
@@ -24,6 +25,10 @@ export const PlacementPreview = memo(function PlacementPreview({ doc, node, sele
     if (pending?.shape) return quickShape(doc, pending.source, pending.side, { point: pending.point, shape: pending.shape })
     if (pending) return connect(doc, { start: pending.source, side: pending.side }, pending.point)
     if (!side || !selected || selected.locked || selected.shape === 'mind') return
+    if (selected.shape === 'sticky') {
+      const note = stickyNeighbor(doc, selected, side, '')
+      return note && { nodes: [note], edges: [] }
+    }
     return quickShape(doc, selected, side)
   }, [doc, selected, side, pending])
   const target = copy?.nodes.at(-1)

@@ -154,7 +154,7 @@ const Element = memo(function Element({ node, asset, selected, cell, printImages
         transform: node.textAngle ? 'rotate(' + node.textAngle + 'deg)' : undefined,
         alignItems: shape !== 'frame' ? alignment(node) : undefined }}>
         <span className="wb-node-text" data-empty-topic={shape === 'mind' && !text && node.description === undefined || undefined}
-          data-empty-figure={selected && !node.locked && !text && isFigure(shape) || undefined}
+          data-empty-figure={selected && !node.locked && !text && (isFigure(shape) || shape === 'sticky') || undefined}
           data-described={node.description !== undefined || undefined} style={{ padding: 0 }}><RichText node={node} /></span>
       </div>}
       {node.mindMedia && <MindPicture {...{ node, asset, printImages }} />}

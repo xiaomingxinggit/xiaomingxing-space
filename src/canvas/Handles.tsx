@@ -40,7 +40,7 @@ export function Handles({ multi, selected, link, nodes, doc, zoom, quick, dimens
     return <>
       <div className="wb-box" data-stretch={selected && !tiny && !restricted && !automatic || undefined} data-locked={locked || undefined} style={{ ...position(box), transform: rotate }}>
         {!locked && !automatic && corners.map(c => (selected?.shape !== 'table' || c.length === 2) && (!tiny || c === resizeCorner) && <div key={c} className="wb-grip" data-resize={c} />)}
-        {!locked && !tiny && !automatic && !restricted && (selected || multi && canTurn(multi)) && <div data-rotate="" title="旋转，按住 Shift 每次转 15°">
+        {!locked && !tiny && !automatic && !restricted && (selected || multi && canTurn(multi)) && <div data-rotate={selected?.shape === 'sticky' ? 'sticky' : ''} title="旋转，按住 Shift 每次转 15°">
           <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M4 3v2.5A10.5 10.5 0 0 0 14.5 16H17M1.7 5 4 2.5 6.4 5M15 13.6l2.5 2.4-2.5 2.3" />
           </svg>
@@ -51,8 +51,13 @@ export function Handles({ multi, selected, link, nodes, doc, zoom, quick, dimens
       {!locked && (!tiny || automatic) && !restricted && selected && <>
         {ports.filter(side => !automatic || !sides.includes(side) && (root || sides.every(s => (s === 'left' || s === 'right') !== (side === 'left' || side === 'right')))).map(side => {
           const at = connectorHandle(selected, side, zoom)
+          const sticky = quick && selected.shape === 'sticky'
           return <div key={side} className="wb-port" data-port={side} style={grip(at)}
-            title={quick ? '单击快捷创建，拖动连线' : '拖动连线'} />
+            title={sticky ? '单击添加相邻便签，拖动连线' : quick ? '单击快捷创建，拖动连线' : '拖动连线'}>
+            {sticky && <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+              <path d="M8 3v10M3 8h10" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+            </svg>}
+          </div>
         })}
         {automatic && sides.map((side, i) => {
           const at = endpoint(selected, side)

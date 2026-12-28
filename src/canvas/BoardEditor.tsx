@@ -89,12 +89,13 @@ export function applyEditing(state: Editing, old: CanvasDocument) {
   return { ...original, nodes: original.nodes.map(n => n.id === id ? next : n) }
 }
 
-export function BoardEditor({ state, preview, view, update, finish, cancel, save, notify, branch, range, onRange, link, travel }: {
+export function BoardEditor({ state, preview, view, update, finish, cancel, save, notify, branch, nextSticky, range, onRange, link, travel }: {
   travel: (forward: boolean) => boolean
   range?: TextRange; onRange: (range?: TextRange) => void; link: (selection?: TextRange) => void
   state: Editing; preview?: CanvasNode; view: View; update: (editor: Editing) => void; finish: (nextCell?: string) => void
   cancel: () => void; save: () => void; notify: (message: string) => void
   branch: (kind: 'parent' | 'child') => void
+  nextSticky: () => void
 }) {
   const ref = useRef<HTMLTextAreaElement>(null)
   const { original, id, cell, value } = state
@@ -211,6 +212,10 @@ export function BoardEditor({ state, preview, view, update, finish, cancel, save
       onRange({ from: caret, to: caret })
       update({ ...state, value: value.slice(0, sel.from) + '\n' + value.slice(sel.to), edit: sel, rich: true })
     }
+    else if (e.key === 'Tab' && node?.shape === 'sticky' && !cmd && !e.altKey && !e.shiftKey) {
+      e.preventDefault()
+      if (!e.repeat) nextSticky()
+    }
     else if (e.key === 'Tab' && node?.shape === 'mind' && !cmd && !e.altKey) {
       e.preventDefault()
       branch(e.shiftKey ? 'parent' : 'child')
@@ -243,7 +248,7 @@ export function BoardEditor({ state, preview, view, update, finish, cancel, save
   if (rich && formatted) return <RichEditor key={cell} node={formatted} caption={!!edge} style={css} {...{ range, onRange, onKeyDown, paste }} composing={state.composing}
     onBlur={blur} onText={(value, composing, edit) => update({ ...state, rich: true, value, composing, edit })} />
   return <textarea aria-label="编辑内容" className="wb-editing" ref={ref} value={value}
-    data-inline={inline || undefined} data-caption={!!edge || undefined} placeholder={inline || edge ? '输入文本' : undefined} rows={1}
+    data-sticky={node?.shape === 'sticky' || undefined} data-inline={inline || undefined} data-caption={!!edge || undefined} placeholder={inline || edge ? '输入文本' : undefined} rows={1}
     onSelect={e => onRange(editorRange(e.currentTarget))}
     onChange={e => {
       onRange(editorRange(e.currentTarget))

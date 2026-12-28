@@ -112,3 +112,24 @@
   padding-inline: 4px;
 }
 .wb-format.wb-float > i { margin-inline: 2px; }
+.wb-format[data-sticky] > button:has(.wb-icon-down) {
+  width: 40px; padding-inline: 3px; gap: 2px; justify-content: center;
+}
+.wb-font-value.wb-sticky-size {
+  width: 64px; height: 32px; padding: 0; gap: 0; font-size: 14px;
+}
+.wb-sticky-size:focus-within { border-color: var(--wb-blue); }
+.wb-sticky-size input {
+  min-width: 0; width: 100%; padding: 0 1px; margin: 0; border: 0; background: transparent;
+  font: inherit; color: inherit; text-align: center; outline: none; appearance: textfield;
+}
+.wb-sticky-size input::-webkit-inner-spin-button, .wb-sticky-size input::-webkit-outer-spin-button {
+  appearance: none; margin: 0;
+}
+.wb-sticky-size input::placeholder { color: inherit; opacity: 1; }
+.wb-format .wb-sticky-size > button { min-width: 22px; height: 30px; border-radius: 4px; }
+.wb-menu.wb-styles.wb-sticky-sizes { width: 74px; min-width: 0; gap: 0; padding: 2px 3px; }
+.wb-menu.wb-sticky-sizes > button {
+  font-size: 14px; height: 32px; min-height: 32px; gap: 3px; padding: 4px 8px; justify-content: space-between;
+}
+.wb-sticky-sizes .wb-icon-check { width: 14px; height: 14px; }

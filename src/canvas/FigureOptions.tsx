@@ -60,8 +60,33 @@ export function FigureOptions({ node, choose }: { node: CanvasNode; choose: (sha
   </>
 }
 
-export function FontSizeOptions({ node, patch }: { node: CanvasNode; patch: (value: StylePatch) => void }) {
+type FontProps = { node: CanvasNode; patch: (value: StylePatch) => void }
+
+export function StickyFontSize({ node, patch, children }: FontProps & { children: ReactNode }) {
+  const value = node.autoSize ? '' : nodeStyle(node).size
+  return <span className="wb-font-value wb-sticky-size">
+    <input key={value} aria-label="自定义字号" type="number" min="8" max="128" placeholder="自动" defaultValue={value}
+      onFocus={e => e.currentTarget.select()} onBlur={e => { e.currentTarget.value = String(value) }}
+      onKeyDown={e => {
+        if (e.nativeEvent.isComposing || (e.key !== 'Enter' && e.key !== 'Escape')) return
+        e.preventDefault()
+        e.stopPropagation()
+        const size = e.currentTarget.valueAsNumber
+        e.currentTarget.blur()
+        if (e.key === 'Enter' && Number.isFinite(size)) patch({ size: clamp(Math.round(size), 8, 128) })
+        else document.querySelector<HTMLElement>('.wb-editing')?.focus({ preventScroll: true })
+      }} />
+    {children}
+  </span>
+}
+
+export function FontSizeOptions({ node, patch, compact }: FontProps & { compact?: boolean }) {
   const current = nodeStyle(node).size
+  if (compact) return <>{(['自动', 12, 14, 18, 24, 36, 48, 72, 96] as const).map(size => {
+    const active = size === '自动' ? !!node.autoSize : !node.autoSize && current === size
+    return <button key={size} aria-pressed={active} onClick={() => patch(size === '自动' ? { autoSize: true } : { size })}>
+      {size}{active && <BoardIcon name="check" />}</button>
+  })}</>
   return <>
     {node.shape === 'sticky' && <button aria-pressed={!!node.autoSize} onClick={() => patch({ autoSize: true })}>自动</button>}
     <input aria-label="自定义字号" type="number" min="8" max="128" defaultValue={current}

@@ -116,6 +116,8 @@
 }
 .wb-port { cursor: crosshair; }
 .wb-port[data-port] { width: 24px; height: 24px; }
+.wb-port[data-port] > svg { position: absolute; pointer-events: none; color: white; opacity: 0; }
+.wb-port[data-port]:hover > svg { opacity: 1; }
 .wb-grip[data-resize=nw] { left: 0; top: 0; cursor: nwse-resize; }
 .wb-grip[data-resize=ne] { left: 100%; top: 0; cursor: nesw-resize; }
 .wb-grip[data-resize=sw] { left: 0; top: 100%; cursor: nesw-resize; }
@@ -196,6 +198,10 @@
 }
 .wb-box [data-rotate] svg { pointer-events: none; }
 .wb-box [data-rotate]:hover { color: var(--wb-blue); }
+@media (hover: hover) {
+  .wb-box [data-rotate=sticky]:not(:hover) { opacity: 0; }
+  .wb-box [data-resize=sw]:hover ~ [data-rotate=sticky] { opacity: 1; }
+}
 .wb-dimensions {
   position: absolute; left: 50%; bottom: calc(100% + 6px * var(--inv));
   font-size: 12px; background: #3370ff; color: white; border-radius: 4px; padding: 1px 5px;
@@ -276,6 +282,11 @@
   line-height: 1.4; resize: none; scrollbar-width: none; overflow-wrap: anywhere;
 }
 .wb-editing[data-inline]::placeholder { color: currentColor; opacity: .38; }
+.wb-plane[data-handles]:not([data-writing]) .wb-node[data-kind=sticky]:hover [data-empty-figure]::before,
+.wb-editing[data-inline][data-sticky]::placeholder {
+  color: #1f2329;
+  opacity: .32;
+}
 .wb-box[data-locked], .wb-box.wb-line-target { outline-style: dashed; }
 .wb-line-target { background: #3370ff14; }
 .whiteboard[data-tool=eraser] .wb-viewport { cursor: none; }

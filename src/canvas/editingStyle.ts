@@ -34,11 +34,13 @@ export function formatEditing(doc: CanvasDocument, node: CanvasNode, range: Text
     return next === node ? doc : { ...doc, nodes: doc.nodes.map(n => n.id === node.id ? next : n) }
   }
   const length = mindText(node).text.length
+  // 自动字号是便签属性。只清除选中文字的固定字号，保留其他片段的字号和链接。
+  const auto = node.shape === 'sticky' && patch.autoSize
   if (!allowsInline(node) || !range || range.from === range.to || range.to > length || range.from < 0
     || (range.from === 0 && range.to === length && !('href' in patch))
-    || !inlineKeys.some(key => key in patch)) return updateStyle(doc, [node.id], patch, cell)
+    || (!auto && !inlineKeys.some(key => key in patch))) return updateStyle(doc, [node.id], patch, cell)
   const element = growText(node.shape === 'mind' ? styleMindText(node, range, patch)
-    : { ...node, runs: changeRuns(node.runs, range, patch) })
+    : { ...node, ...(auto && { autoSize: true }), runs: changeRuns(node.runs, range, auto ? { ...patch, size: undefined } : patch) })
   return { ...doc, nodes: doc.nodes.map(n => n.id === node.id ? element : n) }
 }
 

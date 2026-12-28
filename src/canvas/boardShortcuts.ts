@@ -71,7 +71,8 @@ export function updateStyle(doc: CanvasDocument, selection: string[], patch: Sty
       return next.color === n.color && next.opacity === n.opacity ? n : next
     }
     if (n.shape === 'table') return formatTable(n, ids.size === 1 ? cell : undefined, style)
-    const next = { ...n, ...style, ...clearTextOverrides(n, keys) }
+    const reset = n.shape === 'sticky' && patch.autoSize ? [...keys, 'size'] : keys
+    const next = { ...n, ...style, ...clearTextOverrides(n, reset) }
     if (isFigure(n.shape)) {
       if (patch.fill) next.customFill = true
       if (patch.color && !patch.fill && patch.autoBorder === undefined) next.autoBorder = false
