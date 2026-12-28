@@ -19,6 +19,14 @@ describe('画板选区浮动编辑条', () => {
     expect(formatPosition(box, [below, above], toolbar, viewport)).toEqual(busy)
   })
 
+  it('桌面多选在上半屏仍优先贴近选区上沿，空间不足时避让', () => {
+    const selected = { ...box, y: 250 }
+    const size = { ...toolbar, height: 40, multi: true }
+    const pos = formatPosition(selected, [], size, viewport)
+    expect(selected.y - pos.y - size.height).toBe(17)
+    expect(formatPosition(selected, [{ ...above, y: 185 }], size, viewport).y).toBeGreaterThan(314)
+  })
+
   it('上方紧凑时尽量就近移到下方，越过页面边缘时停在可见区域', () => {
     const pos = formatPosition(box, [above], toolbar, viewport)
     expect(pos.y).toBeGreaterThan(box.y + box.height + 23)

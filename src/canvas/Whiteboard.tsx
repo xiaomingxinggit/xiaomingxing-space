@@ -4,13 +4,13 @@ import type { Attachment, Snapshot } from '../../shared/vault'
 import type { Project } from '../../shared/projects'
 import { fileCards, isPicture, pictureSize } from './boardPictures'
 import { useUnsaved, type Refresh, type Upload } from '../useVault'
-import { bounds, center, copySelection, emptyBoard, offset, pastedSelection, placeBlock, protectedMind, screenPoint, uid,
+import { bounds, center, copySelection, translateCopy, emptyBoard, offset, pastedSelection, placeBlock, protectedMind, screenPoint, uid,
   viewFor, worldPoint, zoomAt, type Box, type View } from './boardModel'
 import { arrange, branch, deleteItems, expandSelection, groupItems, lockItems, nudgeLayer,
   quickShape, showDocument, toggleBranch, type BranchKind } from './boardCommands'
 import { captionText, formatCaption } from './captionStyle'
 import { formatEditing, type TextPatch } from './editingStyle'
-import { treeFold, updateStyle, visibleAncestors } from './boardShortcuts'
+import { reflowFormatted, treeFold, updateStyle, visibleAncestors } from './boardShortcuts'
 import { cutDetail, cutItems } from './boardCut'
 import { captionLink, LinkPreview, textLink, TextLinkDialog, type TextLink } from './TextLink'
 import { BoardRelations } from './BoardRelations'
@@ -24,6 +24,8 @@ import { independentMedia } from './mindMedia'
 import { changeMind, duplicateTopics, isAutoMind, syncMindPeers, pasteMind, reflowMind, seedMind } from './mindLayout'
 import { isFigure } from './shapes'
 import { multiSelection, wrapSelection } from './multiSelection'
+import { canTurn, turnSelection } from './rotateSelection'
+import { useEditingHistory } from './useEditingHistory'
 import { applyMultiAppearance } from './multiAppearance'
 import { PenTray, usePens } from './PenTray'
 import { updateSwimlane, type TrackMove } from './swimlane'
@@ -33,6 +35,7 @@ import { TableHandles } from './TableHandles'
 import { setTableCell } from './boardTable'
 import { isSection } from './frame'
 import { figureBounds } from './figureBounds'
+import { boardViewBoxes } from './boardViewBoxes'
 import { Handles, FigureAdjust } from './Handles'
 import { applyEditing, BoardEditor, edgeBox, editingFor, type Editing } from './BoardEditor'
 import { BoardHelp } from './BoardHelp'
@@ -109,7 +112,11 @@ export function Whiteboard(props: Props) {
     setBatchDraft(undefined)
     setTool('select')
   }
+  // 位移只跟随刚生成的副本，选区或文档一变就失效。
+  const recentCopy = useRef<{ doc: CanvasDocument; ids: string[]; delta?: Point } | undefined>(undefined)
   function select(ids: string[]) {
+    const last = recentCopy.current
+    if (last && (last.ids.length !== ids.length || ids.some((id, i) => id !== last.ids[i]))) recentCopy.current = undefined
     if (batch) exitBatch()
     setMediaId(undefined)
     setMediaDraft(undefined)
@@ -123,17 +130,26 @@ export function Whiteboard(props: Props) {
   const { preferences: prefs, setPreference } = useBoardPreferences()
   const available = useMemo(() => new Map(project.attachments.map(f => [f.path, f])), [project.attachments])
   const file = useBoardFile(project, vault.token, props.locked, props.refresh, notify, doc => {
-    setView(viewFor(showDocument(doc).nodes.map(figureBounds), viewport()))
+    setView(viewFor(boardViewBoxes(showDocument(doc)), viewport()))
     select([])
     setRevealed([])
     setEditing(undefined)
     setMenu(undefined)
     setTool('select')
   })
+  useLayoutEffect(() => {
+    if (recentCopy.current?.doc !== file.doc) recentCopy.current = undefined
+  }, [file.doc])
   const draft = useMemo(() => editing ? applyEditing(editing, file.doc) : file.doc, [editing, file.doc])
   // 空白双击文本首次输入之前只在编辑器内存在。导图和便签的布局随输入更新。
   const doc = editing && draft === file.doc ? editing.original : draft
   const snapshot = () => draft
+  const titleEditor = editing?.cell === '$title' || editing?.original.nodes.some(n => n.id === editing.id && isSection(n))
+  const history = useEditingHistory(titleEditor ? undefined : editing, range, entry => {
+    setEditing(entry.state)
+    setRange(entry.range)
+    file.preview(applyEditing(entry.state, file.doc))
+  })
   const [placing, setPlacing] = useState(false)
   const locked = file.locked || browse || leaving || placing
   const visible = useMemo(() => {
@@ -269,7 +285,7 @@ export function Whiteboard(props: Props) {
     close()
   }
   function fit(part = false) {
-    const boxes = part && box ? [box, ...selected.filter(n => n.adjust).map(figureBounds)] : visible.nodes.map(figureBounds)
+    const boxes = part && box && node?.shape === 'table' ? [box] : boardViewBoxes(visible, part && box ? selection : undefined)
     const next = viewFor(boxes, usableSize(), 1.5)
     setView({ ...next, x: next.x + inset })
     close()
@@ -367,6 +383,11 @@ export function Whiteboard(props: Props) {
     setView({ ...fit, x: fit.x + inset })
   }
 
+  function allowCopy(next: CanvasDocument) {
+    const problem = insertionError(next, project.home.path)
+    if (problem) notify(problem)
+    return !problem
+  }
   function insertPart(part: CanvasDocument, at?: Point, place = false, base = doc, fromLibrary = false) {
     if (locked || !part.nodes.length) return
     const delta = at ? offset(at, center(bounds(part.nodes)!)) : { x: 24, y: 24 }
@@ -380,8 +401,7 @@ export function Whiteboard(props: Props) {
       }
     }
     const next = append(base, copy)
-    const problem = insertionError(next, project.home.path)
-    if (problem) return notify(problem)
+    if (!allowCopy(next)) return
     setTool('select')
     select(place && !fromLibrary ? [] : pastedSelection(copy))
     close()
@@ -551,7 +571,7 @@ export function Whiteboard(props: Props) {
       return updateEditing({ ...editing, original })
     }
     const next = multi ? applyMultiAppearance(doc, multi, patch) : updateStyle(doc, selection, patch, cell)
-    file.edit(selected.some(isAutoMind) ? reflowMind(next) : next)
+    file.edit(reflowFormatted(doc, next))
   }
   function changeNode(next: CanvasNode, movement?: TrackMove) {
     if (locked || selected.length !== 1 || selected[0].locked || selected[0].id !== next.id) return
@@ -601,6 +621,14 @@ export function Whiteboard(props: Props) {
     if (next) return () => { close(); removeSelection(next) }
     notify('无法完整移动所选内容，未剪切。请检查锁定项和画板容量。')
   }
+  function makeFrame() {
+    close()
+    const next = wrapSelection(doc, multi, uid())
+    if (next !== doc && !locked) {
+      file.edit(next)
+      select([next.nodes[0].id])
+    }
+  }
   function run(command: Command) {
     close()
     switch (command) {
@@ -643,9 +671,10 @@ export function Whiteboard(props: Props) {
         setBatch(command)
         return
       case 'undo': case 'redo': return travel(command === 'redo')
-      case 'moreShapes':
+      case 'moreShapes': case 'materials':
         if (!prefs.toolbar) setPreference('toolbar', true)
-        setLibrary(v => !v)
+        if (command === 'materials') setLibrary(v => typeof v === 'object' ? false : { query: '' })
+        else setLibrary(v => v !== true)
         return
       case 'lock':
         if (selection.length) file.edit(lockItems(doc, selection, !protectedItem))
@@ -676,12 +705,16 @@ export function Whiteboard(props: Props) {
         const blocked = protectedMind(doc)
         if (ids.some(id => blocked.has(id))) return notify('请先解锁导图分支。')
         const copy = copySelection(doc, ids, { x: 0, y: 0 })
-        const topics = duplicateTopics(copy, { x: 24, y: 24 })
-        if (!topics) return insertPart(copy)
-        const next = append(doc, topics.doc)
-        const problem = insertionError(next, project.home.path)
-        if (problem) return notify(problem)
-        select(topics.added)
+        if (!copy.nodes.length) return
+        const delta = recentCopy.current?.delta ?? { x: 20, y: 20 }
+        const topics = duplicateTopics(copy, delta)
+        const part = topics?.doc ?? translateCopy(copy, delta)
+        const next = append(doc, part)
+        if (!allowCopy(next)) return
+        const added = topics?.added ?? pastedSelection(part)
+        setTool('select')
+        select(added)
+        recentCopy.current = { doc: next, ids: added }
         file.edit(next)
         return
       }
@@ -746,6 +779,11 @@ export function Whiteboard(props: Props) {
     setRequest(undefined)
   }
   const pointer = useBoardPointer({ snapshot, view, setView, preset, setTool, space, locked, selection, select,
+    allowCopy,
+    moved: (next, delta, added) => {
+      const ids = added ?? recentCopy.current?.ids
+      if (ids) recentCopy.current = { doc: next, ids, delta: { x: Math.round(delta.x), y: Math.round(delta.y) } }
+    },
     commit: file.edit, changeText: type, insert, placeLinked, closeMenu: close, prefs, context, activeCell: cell, cell: setCell, child: () => mind('child'),
     insertMenu: point => { setInsertPreview(undefined); setContextAt(point); setMenu('insert') },
     quick: value => { setRequest(value); setMenu('quick') } })
@@ -791,6 +829,7 @@ export function Whiteboard(props: Props) {
   const status = node && pointer.draft?.nodes.find(n => n.id === node.id)
   const grid = 20 * view.zoom * (view.zoom < 0.15 ? 10 : view.zoom < 0.5 ? 4 : 1)
   return <section className="whiteboard" aria-label="项目画板" data-arranging={arranging || undefined} data-tool={activeTool} data-help={help || undefined} data-library={libraryOpen || undefined}
+    onPasteCapture={() => { if (editing) history.breakTyping() }}
     onPointerDownCapture={e => {
       // 浮条输入框接管焦点后，画布编辑器不会再收到第二次 blur。离开整个编辑区域时必须先提交草稿。
       if (!editing || editing.composing || (e.target as Element).closest('.wb-editing,.wb-format-wrap,.wb-edge-format,.wb-edge-menu')) return
@@ -885,7 +924,12 @@ export function Whiteboard(props: Props) {
             </svg>
             <div style={position(pointer.mindDrop.node)} />
           </div>}
-          {pointer.guides.map(g => <div key={g.axis} data-axis={g.axis} className="wb-guide" style={g.axis === 'x' ?
+          {pointer.guides.map((g, i) => g.gap !== undefined ?
+            <div key={g.axis + i} data-axis={g.axis} data-gap={g.gap} className="wb-gap-guide" aria-hidden="true"
+              style={g.axis === 'x' ? { left: g.start, top: g.position, width: g.end - g.start }
+                : { top: g.start, left: g.position, height: g.end - g.start }}>
+              <span>{Math.round(g.gap * 10) / 10}</span>
+            </div> : <div key={g.axis} data-axis={g.axis} className="wb-guide" style={g.axis === 'x' ?
             { left: g.position, top: g.start, height: g.end - g.start } : { top: g.position, left: g.start, width: g.end - g.start }} />)}
           {prefs.dimensions && status && <div className="wb-box" style={position(status)}>
             <span className="wb-dimensions">{status.width} × {status.height}{status.angle ? '  ' + status.angle + '°' : ''}</span>
@@ -896,7 +940,7 @@ export function Whiteboard(props: Props) {
       {arranging && <BatchLayout {...{ selection, notify }} initialTidy={batch === 'tidy'} doc={doc} nodes={layoutNodes} view={view} setView={setView}
         space={space || tool === 'hand'} preview={setBatchDraft} edit={file.edit} exit={exitBatch} />}
       {activeTool === 'eraser' && pointer.hover && <div className="wb-eraser" style={{ left: pointer.hover.x, top: pointer.hover.y }} />}
-      {editing && <BoardEditor range={range} onRange={setRange} link={openTextLink} state={editing} preview={node} view={view} notify={notify} update={updateEditing} finish={finish} branch={mind}
+      {editing && <BoardEditor travel={history.travel} range={range} onRange={setRange} link={openTextLink} state={editing} preview={node} view={view} notify={notify} update={updateEditing} finish={finish} branch={mind}
         cancel={() => { file.preview(); setEditing(undefined); if (!isFigure(node?.shape)) select([]) }} save={save} />}
     </div>
     <nav className="wb-nav wb-float" aria-label="项目画板导航">
@@ -920,11 +964,14 @@ export function Whiteboard(props: Props) {
       templates={() => toggle('templates')} upload={pick} files={() => toggle('files')} openExtra={setMenu}
       moreShapes={libraryOpen} setMoreShapes={setLibrary} insert={insertSymbol} />}
     {tools && !locked && (tool === 'pen' || tool === 'eraser') && <PenTray {...{ pens, preset, choose }} />}
-    {libraryOpen && <ShapeLibrary page={typeof library === 'object' ? library : undefined} close={() => setLibrary(false)} insert={insertSymbol} />}
+    {libraryOpen && <ShapeLibrary page={typeof library === 'object' ? library : undefined} setLibrary={setLibrary}
+      close={() => setLibrary(false)} insert={insertSymbol} />}
     <div className="wb-footer">
-      {tools && <div className="wb-float">
-        <Btn icon="undo" name="撤销" title="撤销 (Ctrl + Z)" disabled={locked || !file.canUndo} onClick={() => travel(false)} />
-        <i /><Btn icon="redo" name="重做" title="重做 (Ctrl + Shift + Z)" disabled={locked || !file.canRedo} onClick={() => travel(true)} />
+      {tools && <div className="wb-float" onMouseDown={e => { if (editing && (history.undo || history.redo)) e.preventDefault() }}>
+        <Btn icon="undo" name="撤销" title="撤销 (Ctrl + Z)" disabled={locked || editing?.composing || !(history.undo || !history.redo && file.canUndo)}
+          onClick={() => { if (!history.travel(false)) travel(false) }} />
+        <i /><Btn icon="redo" name="重做" title="重做 (Ctrl + Shift + Z)" disabled={locked || editing?.composing || !(history.redo || !history.undo && file.canRedo)}
+          onClick={() => { if (!history.travel(true)) travel(true) }} />
       </div>}
       <div className="wb-float">
         <Btn icon="hand" name="平移" title="平移 (H)" active={activeTool === 'hand'} onClick={() => arranging ? setTool(tool === 'hand' ? 'select' : 'hand') : choose({ tool: tool === 'hand' ? 'select' : 'hand' })} />
@@ -961,6 +1008,9 @@ export function Whiteboard(props: Props) {
       importBoard={() => { close(); transfer.importBoard() }} set={key => { close(); setPreference(key) }} />}
     {menu === 'context' && <ContextMenu isolated={!!isolated} canGroup={!!multi?.canGroup} point={contextAt} run={run} prefs={prefs} selected={selection.length}
       {...{ node, locked, protectedItem, grouped, branches }}
+      hasStyle={clipboard.hasStyle} replace={n => { changeNode(n); close() }}
+      frame={multi?.frameBox ? makeFrame : undefined}
+      rotateGroup={multi && canTurn(multi) ? () => { close(); file.edit(turnSelection(doc, selection, 90, multi)) } : undefined}
       copy={cut => { close(); clipboard.copyMenu(cut) }}
       paste={() => { close(); void clipboard.pasteMenu(worldPoint(view, contextAt)) }}
       edit={() => { close(); if (current) type(current, contextCell ?? cell) }} />}
@@ -968,6 +1018,7 @@ export function Whiteboard(props: Props) {
       create={tool => choose({ tool }, contextAt)}
       preview={tool => setInsertPreview(tool ? centeredPreset({ tool }, contextAt) : undefined)} />}
     {!locked && menu === 'quick' && request && <QuickMenu point={screenPoint(view, request.point)}
+      preview={shape => setRequest(current => current && { ...current, shape })}
       create={completeQuick} line={() => completeQuick()} />}
     {menu === 'export' && transfer.dialog}
     {menu === 'theme' && !locked && <BoardTheme doc={doc} selection={selection} close={close}
@@ -991,13 +1042,8 @@ export function Whiteboard(props: Props) {
       key={mediaSource.id} preview={setMediaDraft} dragging={!!mediaDraft} apply={mindMedia => applyNode({ mindMedia })}
       run={run} picture={() => pickPicture(mediaSource)} flip={flipMedia} clear={() => setMediaId(undefined)}
       asset={mediaSource.mindMedia?.kind === 'image' ? available.get(mediaSource.mindMedia.file) : undefined} />}
-    {showFormat && <FormatBar editTitle={() => node && type(node.id, '$title')} hasStyle={clipboard.hasStyle} key={current ?? 'multiple'} range={editing && range} writing={!!editing} {...{ multi, select }} frame={() => {
-      const next = wrapSelection(doc, multi, uid())
-      if (next !== doc && !locked) {
-        file.edit(next)
-        select([next.nodes[0].id])
-      }
-    }} signature={signature} previewStyle={setPaintPreview} previewEdge={setEdgePreview} box={toScreen(box, view)} view={view} content={visible.nodes} nodes={selected} {...{ node, edge, cell, change, changeNode, changeEdge, branches }}
+    {showFormat && <FormatBar editTitle={() => node && type(node.id, '$title')} hasStyle={clipboard.hasStyle} key={current ?? 'multiple'} range={editing && range} writing={!!editing} {...{ multi, select }} frame={makeFrame}
+      signature={signature} previewStyle={setPaintPreview} previewEdge={setEdgePreview} box={toScreen(box, view)} view={view} content={visible.nodes} nodes={selected} {...{ node, edge, cell, change, changeNode, changeEdge, branches }}
       changeShape={shape => { if (multi && !locked) file.edit(applyMultiAppearance(doc, multi, { shape }, signature)) }}
       context={point => { finish(); context(point) }}
       run={command => {

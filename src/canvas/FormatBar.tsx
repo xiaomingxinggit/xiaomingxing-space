@@ -117,7 +117,7 @@ export function FormatBar({ hasStyle = false, box, range, writing, signature, mu
         const b = figureBounds(n)
         return { ...screenPoint(view, b), width: b.width * view.zoom, height: b.height * view.zoom }
       })
-      const place = formatPosition(box, obstacles, { width: el.offsetWidth, height: el.offsetHeight },
+      const place = formatPosition(box, obstacles, { width: el.offsetWidth, height: el.offsetHeight, multi: !!multi },
         { x: innerWidth, y: innerHeight })
       const { x } = place
       let y = place.y
@@ -162,7 +162,7 @@ export function FormatBar({ hasStyle = false, box, range, writing, signature, mu
     const obs = new ResizeObserver(layout)
     obs.observe(el)
     return () => obs.disconnect()
-  }, [box.x, box.y, box.width, box.height, content, view, node, grid, edge?.id])
+  }, [box.x, box.y, box.width, box.height, content, view, node, grid, edge?.id, multi])
   useLayoutEffect(() => {
     if (!popup) return
     if (edge) { setPopup(undefined); return }

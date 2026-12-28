@@ -72,6 +72,12 @@ const extras = [
   { kind: 'plantuml', name: 'PlantUML 绘图' },
 ] as const
 const orderKey = 'space.board.toolOrder.v1'
+// 桌面矮窗口仍保持 52px 的工具间距。窄屏用原来的可滚动触屏工具栏。
+function railCapacity() {
+  if (typeof window === 'undefined' || innerWidth <= 740 || innerHeight >= 792) return entries.length
+  return innerHeight < 750 ? 9 : 10
+}
+
 function readOrder() {
   try {
     const saved: unknown = JSON.parse(localStorage.getItem(orderKey) ?? 'null')
@@ -119,6 +125,9 @@ export function ToolPalette(props: Props) {
   const [moving, setMoving] = useState<Drag>()
   const [target, setTarget] = useState(-1)
   const [order, setOrder] = useState(readOrder)
+  const [capacity, setCapacity] = useState(railCapacity)
+  const overflow = order.filter(item => item.icon !== 'dots').slice(capacity - 1)
+  const visible = order.filter(item => !overflow.includes(item))
   const reordered = order.some((entry, index) => entry !== entries[index])
   const [menu, setMenu] = useState<Entry>()
   const current = disabled ? undefined : menu
@@ -157,7 +166,7 @@ export function ToolPalette(props: Props) {
     const { icon, preset } = item
     const touch = (event.nativeEvent as PointerEvent).pointerType === 'touch'
     const open = current === item && pinned.current
-    if (icon === 'shapes' || icon === 'emoji') {
+    if (icon === 'shapes' || icon === 'emoji' || icon === 'dots' && overflow.length) {
       if (open) close()
       else expand(item, !touch && !event.detail)
     } else if (touch && item.panel && !open) expand(item, false)
@@ -191,7 +200,18 @@ export function ToolPalette(props: Props) {
       bar.removeEventListener('scroll', place)
       window.removeEventListener('resize', place)
     }
-  }, [current, moreShapes, order])
+  }, [current, moreShapes, order, capacity])
+
+  useEffect(() => {
+    const resize = () => setCapacity(railCapacity())
+    window.addEventListener('resize', resize)
+    return () => window.removeEventListener('resize', resize)
+  }, [])
+
+  useLayoutEffect(() => {
+    close()
+    stopDrag()
+  }, [capacity])
 
   useEffect(() => {
     if (disabled) { close(); stopDrag() }
@@ -234,10 +254,13 @@ export function ToolPalette(props: Props) {
     } catch { /* 隐私窗口禁用存储时仍允许本次调整。 */ }
   }
   function reorder(from: number, to: number) {
-    if (from === to || from < 0 || to < 0 || to >= order.length) return
+    if (from === to || from < 0 || to < 0 || to >= visible.length) return
+    const reordered = visible.slice()
+    reordered.splice(from, 1)
+    reordered.splice(to, 0, visible[from])
+    // 隐藏的工具仍占原来的槽位，调高窗口时恢复完整顺序。
     const next = order.slice()
-    next.splice(from, 1)
-    next.splice(to, 0, order[from])
+    visible.forEach((item, index) => { next[order.indexOf(item)] = reordered[index] })
     saveOrder(next)
   }
   function targetAt(x: number, y: number) {
@@ -246,7 +269,7 @@ export function ToolPalette(props: Props) {
     const rect = bar.getBoundingClientRect()
     if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) return -1
     const index = Array.from(bar.children).findIndex(row => row.getBoundingClientRect().bottom >= y)
-    return index < 0 ? order.length - 1 : index
+    return index < 0 ? visible.length - 1 : index
   }
   function down(event: ReactPointer<HTMLButtonElement>, name: string, preset?: ToolPreset, entry?: Entry) {
     stopTimer()
@@ -280,7 +303,7 @@ export function ToolPalette(props: Props) {
     }
     const { clientX: x, clientY: y } = event
     const index = targetAt(x, y)
-    if (start.entry && index >= 0) reorder(order.indexOf(start.entry), index)
+    if (start.entry && index >= 0) reorder(visible.indexOf(start.entry), index)
     else if (start.preset && document.elementFromPoint(x, y)?.closest('.wb-viewport')) select(start.preset, { x, y })
     else close()
   }
@@ -303,7 +326,7 @@ export function ToolPalette(props: Props) {
       return
     }
     if (inBar && key === 'ArrowRight') {
-      const item = order[index]
+      const item = visible[index]
       if (item?.panel) expand(item, true)
       return
     }
@@ -363,6 +386,20 @@ export function ToolPalette(props: Props) {
     if (item.icon === 'emoji') return <MaterialBrowser close={close} insert={props.insert}
       pin={page => { close(); setMoreShapes(page) }} />
     return <>
+      {overflow.map(entry =>
+        <button key={entry.icon} aria-label={entry.name} aria-pressed={entry.preset ? active(entry) : undefined}
+          aria-keyshortcuts={entry.icon === 'emoji' ? 'Alt+M' : entry.shortcut}
+          onPointerDown={e => down(e, entry.name, entry.preset)}
+          onClick={() => {
+            close()
+            if (entry.icon === 'emoji') setMoreShapes({ query: '' })
+            else if (entry.icon === 'templates') props.templates()
+            else if (entry.preset) choose(entry.preset)
+            else props.upload(true)
+          }}>
+          <PaletteIcon name={entry.icon} />{entry.name}
+          {entry.icon === 'emoji' && <kbd>Alt + M</kbd>}
+        </button>)}
       {props.openExtra && extras.map(({ kind, name }) =>
         <button key={kind} onClick={() => { close(); props.openExtra?.(kind) }}>
           <PaletteIcon name={kind} />{name}
@@ -381,10 +418,10 @@ export function ToolPalette(props: Props) {
     onPointerDownCapture={() => { suppressClick.current = false }}
     onClickCapture={e => { if (suppressClick.current && e.detail) { e.preventDefault(); e.stopPropagation() } }}>
     <div ref={rail} className="wb-float wb-palette-rail" role="toolbar" aria-orientation="vertical" aria-label="绘图工具">
-      {order.map((item, index) => <div key={item.icon} className="wb-palette-row"
+      {visible.map((item, index) => <div key={item.icon} className="wb-palette-row"
         data-origin={item === moving?.entry || undefined}
         data-insert={index === target && moving?.entry && item !== moving.entry
-          ? (order.indexOf(moving.entry) < index ? 'after' : 'before') : undefined}>
+          ? (visible.indexOf(moving.entry) < index ? 'after' : 'before') : undefined}>
         <button aria-label={item.name} disabled={disabled} aria-keyshortcuts={item.shortcut}
           aria-expanded={item.panel ? item === current || item.icon === 'shapes' && moreShapes : undefined} aria-controls={item === current ? id : undefined}
           data-open={item === current || undefined} aria-pressed={item.preset || item.panel ? active(item) : undefined}

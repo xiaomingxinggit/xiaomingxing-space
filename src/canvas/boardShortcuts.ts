@@ -1,7 +1,7 @@
 import { isFigure } from './shapes'
 import { formatCaption } from './captionStyle'
 import type { CanvasDocument, CanvasEdge, CanvasNode } from '../../shared/board-types'
-import { foldTree } from './mindLayout'
+import { foldTree, isAutoMind, reflowMind } from './mindLayout'
 import { clamp } from './boardModel'
 import { allowsInline, clearRuns } from './textRuns'
 import { formatTable, tableCellNode } from './boardTable'
@@ -103,8 +103,18 @@ export function copyAppearance(item: CanvasNode | CanvasEdge) {
     autoSize: 'type' in item ? item.autoSize : undefined, list: 'type' in item ? item.list : undefined, connector: 'type' in item ? undefined : { ...connectorStyle(item), labelAlong: item.labelAlong } }
 }
 
+// 直接对选区操作不会经过文字编辑器的提交步骤，需要同步更新主题大小和分支位置。
+export function reflowFormatted(doc: CanvasDocument, next: CanvasDocument) {
+  if (doc.nodes === next.nodes) return next
+  const topics = new Set<string>()
+  next.nodes.forEach((node, i) => {
+    if (doc.nodes[i] !== node && isAutoMind(node)) topics.add(node.id)
+  })
+  return topics.size ? reflowMind(next, topics) : next
+}
+
 export function pasteAppearance(doc: CanvasDocument, selection: string[], patch: ReturnType<typeof copyAppearance>, cell?: string) {
-  const next = updateStyle(doc, selection, patch, cell)
+  const next = reflowFormatted(doc, updateStyle(doc, selection, patch, cell))
   const { color, fill, ink, size, stroke, bold, italic, dash, opacity, align, strike, underline } = patch
   const selected = new Set(selection)
   const edges = next.edges.map(e => !e.locked && selected.has(e.id)
@@ -142,7 +152,10 @@ export function textFormat(doc: CanvasDocument, selection: string[], action: Tex
   }
   if (action === 'bold' || action === 'italic' || action === 'underline') {
     const first = doc.nodes.find(n => ids.has(n.id) && !n.locked && !n.material && n.type === 'text' && n.shape !== 'anchor' && n.shape !== 'pen')
-    if (first) return updateStyle(doc, selection, { [action]: !nodeStyle(tableCellNode(first, cell))[action] }, cell)
+    if (first) {
+      const patch = { [action]: !nodeStyle(tableCellNode(first, cell))[action] }
+      return reflowFormatted(doc, updateStyle(doc, selection, patch, cell))
+    }
     const edge = doc.edges.find(e => ids.has(e.id) && !e.locked)
     if (!edge) return doc
     const enabled = !edgeStyle(edge)[action]
@@ -174,5 +187,5 @@ export function textFormat(doc: CanvasDocument, selection: string[], action: Tex
       case 'larger': case 'smaller': return apply({ ...(n.shape === 'sticky' && { autoSize: false }), size: clamp(nodeStyle(effective).size + (action === 'larger' ? 2 : -2), 8, 128) })
     }
   })
-  return nodes.some((n, i) => doc.nodes[i] !== n) ? { ...doc, nodes } : doc
+  return nodes.some((n, i) => doc.nodes[i] !== n) ? reflowFormatted(doc, { ...doc, nodes }) : doc
 }

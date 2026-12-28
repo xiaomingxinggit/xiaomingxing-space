@@ -6,10 +6,11 @@ import { checkPaste } from './boardPayload'
 import { separateTable, copyTableSlice, nextTableCell, pasteTableSlice, pasteTable, setTableCell, tableCellNode, tableSelectionText } from './boardTable'
 import { arrange, expandForMove, expandSelection, type Align, type BranchKind, type Layer } from './boardCommands'
 import { boardChord, copyAppearance, formatKeys, pasteAppearance, selectGroupMember, textFormat } from './boardShortcuts'
+import { mindText } from './mindWriting'
 import type { ToolPreset } from './ToolPalette'
 
 export type Command = 'save' | 'search' | 'moreShapes' | 'removeFrame' | 'undo' | 'redo' | 'duplicate' | 'delete' | 'copyImage' | 'copy' | 'paste' | 'copyStyle' | 'pasteStyle'
-  | 'batch' | 'tidy' | 'group' | 'ungroup' | 'lock' | 'grid' | 'quick' | 'fold'
+  | 'batch' | 'tidy' | 'group' | 'ungroup' | 'lock' | 'grid' | 'quick' | 'fold' | 'materials'
   | 'fullscreen' | 'toolbar' | 'foldAll' | 'description' | 'textLink' | 'link' | 'help' | 'fit' | 'fitSelection' | 'zoomIn' | 'zoomOut' | 'resetZoom' | Layer | BranchKind
 
 const tools: Record<string, ToolPreset['tool']> = { v: 'select', r: 'round', s: 'rect', d: 'diamond', o: 'ellipse',
@@ -26,10 +27,10 @@ const editingKeys: Record<string, Command> = {
   'mod+alt+t': 'tidy', 'mod+shift+g': 'ungroup', 'mod+alt+l': 'lock', 'mod+k': 'link', 'mod+alt+shift+c': 'foldAll',
   'mod+]': 'front', 'mod+[': 'back', 'mod+shift+]': 'front', 'mod+shift+[': 'back',
   'mod+alt+]': 'up', 'mod+alt+[': 'down', ']': 'up', '[': 'down', 'shift+]': 'front', 'shift+[': 'back', 'alt+.': 'fold', 'mod+.': 'fold',
-  delete: 'delete', backspace: 'delete', m: 'moreShapes',
+  delete: 'delete', backspace: 'delete', m: 'moreShapes', 'alt+m': 'materials',
 }
 const arrangeKeys: Record<string, Align> = {
-  'alt+a': 'left', 'alt+d': 'right', 'alt+w': 'top', 'alt+s': 'bottom', 'alt+v': 'center', 'alt+h': 'middle',
+  'alt+a': 'left', 'alt+d': 'right', 'alt+w': 'top', 'alt+s': 'bottom', 'alt+h': 'center', 'alt+v': 'middle',
   'mod+alt+shift+h': 'spaceX', 'mod+alt+shift+v': 'spaceY',
 }
 const batchShortcuts = new Set<Command>(['save', 'fitSelection', 'resetZoom', 'fit', 'zoomOut', 'zoomIn', 'redo', 'undo', 'batch', 'tidy', 'fullscreen'])
@@ -85,7 +86,7 @@ export function useBoardKeys(options: Options) {
     const content = options.isolated ? { ...doc, nodes: [options.isolated], edges: [] }
       : copySelection(doc, expandSelection(doc, selection, true), { x: 0, y: 0 })
     if (!content.nodes.length) return
-    const text = [...content.nodes.map(nodeText), ...content.edges.map(e => e.label)].filter(Boolean).join('\n')
+    const text = [...content.nodes.map(n => nodeText(mindText(n))), ...content.edges.map(e => e.label)].filter(Boolean).join('\n')
     memory.current = { id: uid(), content, text }
     return memory.current
   }
@@ -191,7 +192,8 @@ export function useBoardKeys(options: Options) {
         o.cancel()
         return
       }
-      if (typing() || o.drawing) return
+      const libraryTab = document.activeElement?.matches('.wb-shape-library [role=tab]')
+      if (o.drawing || typing() && !(libraryTab && e.key.toLowerCase() === 'm')) return
       if ((e.key === 'Enter' || e.key === ' ') && document.activeElement?.closest('.wb-link-info')) return
       const { cmd, key: k, combo } = boardChord(e)
       const chosen = doc.nodes.find(n => selection.length === 1 && n.id === selection[0])

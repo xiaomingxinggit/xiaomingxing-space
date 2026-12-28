@@ -1,11 +1,15 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { CanvasNode, Point, Shape } from '../../shared/board-types'
 import { Btn } from './BoardControls'
 import { BoardIcon, type SymbolName } from './BoardIcon'
 import type { Command } from './useBoardKeys'
 import type { Preferences } from './boardPreferences'
 import { ShapeIcon } from './PaletteIcon'
-import { basicShapes } from './shapes'
+import { basicShapes, isFigure } from './shapes'
+import { NodeActions } from './NodeActions'
+import { AtPoint } from './AtPoint'
+
+export { AtPoint }
 
 type Pref = keyof Preferences
 const rows: [Pref, SymbolName, string, string?][] = [
@@ -57,28 +61,6 @@ export function MoreMenu(props: {
   </div>
 }
 
-export function AtPoint({ point, children, name, className, toolbar, anchorY }: {
-  point: Point; children: ReactNode; name: string; className?: string; toolbar?: boolean; anchorY?: number
-}) {
-  const ref = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => {
-    const el = ref.current!
-    function place() {
-      el.style.left = Math.max(8, Math.min(point.x, innerWidth - el.offsetWidth - 8)) + 'px'
-      const y = point.y + el.offsetHeight > innerHeight - 8 && anchorY !== undefined && anchorY >= el.offsetHeight + 8
-        ? anchorY - el.offsetHeight : point.y
-      el.style.top = Math.max(8, Math.min(y, innerHeight - el.offsetHeight - 8)) + 'px'
-    }
-    place()
-    const observer = new ResizeObserver(place)
-    observer.observe(el)
-    window.addEventListener('resize', place)
-    return () => { observer.disconnect(); window.removeEventListener('resize', place) }
-  }, [point.x, point.y, anchorY])
-  return <div ref={ref} role={toolbar ? 'toolbar' : 'menu'} data-popup="" aria-label={name}
-    onContextMenu={e => e.preventDefault()} className={'wb-float wb-at ' + (className ?? '')}>{children}</div>
-}
-
 const insertNames = new Map<Shape, string>(basicShapes.map(({ shape, name }) => [shape, name]))
 insertNames.set('text', '文字')
 insertNames.set('sticky', '便签')
@@ -104,20 +86,38 @@ export function QuickMenu({ point, create, line, preview }: {
   </AtPoint>
 }
 
-export function ContextMenu({ point, isolated, run, prefs, selected, canGroup, node, locked, protectedItem, grouped, copy, paste, edit, branches }: {
+export function ContextMenu({ point, isolated, run, prefs, selected, canGroup, node, locked, protectedItem, grouped, copy, paste, edit, branches, hasStyle, replace, frame, rotateGroup }: {
+  hasStyle: boolean; replace: (node: CanvasNode) => void; frame?: () => void; rotateGroup?: () => void
   point: Point; run: (command: Command) => void; prefs: Preferences; canGroup: boolean; selected: number; node?: CanvasNode
   locked: boolean; protectedItem: boolean; grouped: boolean; copy: (cut: boolean) => void; paste: () => void
   edit: () => void; branches: boolean; isolated?: boolean
 }) {
   const action = (cmd: Command, name: string, hint = '', icon?: SymbolName) =>
-    <Btn name={name} onClick={() => run(cmd)} icon={icon}>{name}{hint && <kbd>{hint}</kbd>}</Btn>
+    <Btn name={name} onClick={() => run(cmd)} icon={icon}>{name}{hint && <kbd>{hint.replaceAll(' ', ' + ')}</kbd>}</Btn>
   const view = <>
-    {action('zoomIn', '放大', '+')}
-    {action('zoomOut', '缩小', '−')}
+    {action('zoomIn', '放大')}
+    {action('zoomOut', '缩小')}
     {action('resetZoom', '缩放至 100%', 'Ctrl 0')}
     {action('fit', '画布全览', 'Shift 1')}
   </>
-  return <AtPoint point={point} name="画板菜单" className="wb-menu wb-context">
+  const at = { ...point, y: point.y + 4 }
+  if (!isolated && !locked && !protectedItem && (node && (isFigure(node.shape) || node.shape === 'text' || node.shape === 'sticky') || selected > 1)) {
+    const groupActions = (canGroup || frame) && <>
+      {canGroup && action(grouped ? 'ungroup' : 'group', grouped ? '取消组合' : '组合', grouped ? 'Ctrl Shift G' : 'Ctrl G')}
+      {frame && <Btn name="创建分区" onClick={frame}>创建分区</Btn>}
+    </>
+    return <AtPoint point={at} name="画板菜单" className="wb-menu wb-context wb-styles">
+      <NodeActions {...{ node, groupActions, hasStyle, replace, rotateGroup }}
+        act={command => command === 'paste' ? paste() : command === 'copy' ? copy(false) : run(command)} />
+      <div className="wb-local-actions" role="group" aria-label="其他操作">
+        <Btn name="剪切" title="剪切 (Ctrl + X)" icon="cut" onClick={() => copy(true)} />
+        {node && !node.material && <Btn name="编辑文字" title="编辑文字 (F2)" icon="edit" onClick={edit} />}
+        {node && <Btn name={node.linkTo ? '编辑关联' : '关联画板内容'} icon="share" onClick={() => run('link')} />}
+        <Btn name="选区全览" title="选区全览 (Shift + 2)" icon="fit" onClick={() => run('fitSelection')} />
+      </div>
+    </AtPoint>
+  }
+  return <AtPoint point={at} name="画板菜单" className="wb-menu wb-context">
     {selected ? <>
       {!locked && !protectedItem && !isolated && node?.shape === 'mind' && <>
         {action('child', '添加子节点', 'Tab')}
@@ -152,7 +152,7 @@ export function ContextMenu({ point, isolated, run, prefs, selected, canGroup, n
       </>}
       {!locked && !protectedItem && <><hr />{action('delete', '删除', 'Delete')}</>}
     </> : <>
-      {!locked && <><Btn name="粘贴" onClick={paste}>粘贴<kbd>Ctrl V</kbd></Btn><hr /></>}
+      {!locked && <><Btn name="粘贴" onClick={paste}>粘贴<kbd>Ctrl + V</kbd></Btn><hr /></>}
       {action('quick', prefs.quick ? '隐藏快捷创建' : '显示快捷创建', 'Shift Q')}
       {action('grid', prefs.grid ? '隐藏网格' : '显示网格', 'Shift G')}
       <hr />{view}

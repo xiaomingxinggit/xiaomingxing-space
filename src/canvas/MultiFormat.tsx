@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ComponentType, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
+import { Fragment, useLayoutEffect, useRef, useState, type ComponentType, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import type { Point, Shape } from '../../shared/board-types'
 import type { Align } from './boardCommands'
 import type { StylePatch } from './boardShortcuts'
@@ -27,9 +27,9 @@ type Props = {
 
 type Menu = 'filter' | 'arrange' | 'extra' | FigureMenu
 const alignment: [Align, string, string][] = [
-  ['left', '左对齐', 'Alt A'], ['center', '水平居中', 'Alt V'], ['right', '右对齐', 'Alt D'],
-  ['top', '顶部对齐', 'Alt W'], ['middle', '垂直居中', 'Alt H'], ['bottom', '底部对齐', 'Alt S'],
-  ['spaceX', '水平等距', 'Ctrl Alt Shift H'], ['spaceY', '垂直等距', 'Ctrl Alt Shift V'],
+  ['left', '向左对齐', 'Alt A'], ['center', '居中对齐', 'Alt H'], ['right', '向右对齐', 'Alt D'],
+  ['top', '顶部对齐', 'Alt W'], ['middle', '垂直居中', 'Alt V'], ['bottom', '底部对齐', 'Alt S'],
+  ['spaceX', '水平平均分布', 'Alt Ctrl Shift H'], ['spaceY', '垂直均匀分布', 'Alt Ctrl Shift V'],
 ]
 const paths = [
   'M4 3V21M8 5H20V10H8ZM8 14H16V19H8Z', 'M12 2V5M12 10V14M12 19V22M3 5H21V10H3ZM7 14H17V19H7Z',
@@ -115,7 +115,7 @@ export function MultiStyles({ multi, change, Colors }: Pick<Props, 'multi' | 'ch
       <div className="wb-multi-tools">
         <Btn name="下划线" icon="underline" active={style.underline} onClick={() => change({ underline: !style.underline })} />
         <Btn name="删除线" icon="strike" active={style.strike} onClick={() => change({ strike: !style.strike })} />
-        {(['left', 'center', 'right'] as const).map((align, i) => <Btn key={align} name={alignment[i][1]}
+        {(['left', 'center', 'right'] as const).map((align, i) => <Btn key={align} name={['左对齐', '水平居中', '右对齐'][i]}
           icon={align === 'left' ? 'align' : align === 'center' ? 'alignCenter' : 'alignRight'} active={style.align === align}
           onClick={() => change({ align })} />)}
       </div>
@@ -173,7 +173,9 @@ export function MultiFormat({ multi, bar, run, arrange, frame, select, change, c
     if (!popup || !anchor || !toolbar) return
     const position = () => {
       const rect = anchor.getBoundingClientRect()
-      const left = Math.max(toolbar.getBoundingClientRect().left, Math.round(rect.x + (rect.width - popup.offsetWidth) / 2))
+      const barBox = toolbar.getBoundingClientRect()
+      const left = menu === 'arrange' ? Math.min(rect.left, barBox.right - popup.offsetWidth)
+        : Math.max(barBox.left, Math.round(rect.x + (rect.width - popup.offsetWidth) / 2))
       const { x, y, maxHeight } = multiMenuPosition(
         { x: left, y: rect.y, width: rect.width, height: rect.height },
         { width: popup.offsetWidth, height: popup.scrollHeight + 2 }, { x: innerWidth, y: innerHeight })
@@ -255,7 +257,7 @@ export function MultiFormat({ multi, bar, run, arrange, frame, select, change, c
     </div>
     {menu && <div key={menu} ref={panel} className={'wb-menu wb-styles wb-float wb-at'
       + (menu === 'extra' || menu === 'arrange' || menu === 'filter' ? ' wb-multi-menu' : '')}
-      data-popup="" role="menu" aria-label="格式选项" onKeyDown={navigate} onContextMenu={e => e.preventDefault()}>
+      data-align-menu={menu === 'arrange' ? '' : undefined} data-popup="" role="menu" aria-label="格式选项" onKeyDown={navigate} onContextMenu={e => e.preventDefault()}>
       {direct && <>
         {menu === 'shapes' && <FigureOptions node={first} choose={shape => { close(); changeShape(shape) }} />}
         {(menu === 'fill' || menu === 'border') &&
@@ -268,10 +270,12 @@ export function MultiFormat({ multi, bar, run, arrange, frame, select, change, c
         aria-label={name + ' ' + count} onClick={() => { close(); select(ids) }}>
         <FilterIcon kind={kind} />{name}<span className="wb-multi-count">{count}</span>
       </button>)}
-      {menu === 'arrange' && alignment.map(([value, name, key], index) => <button key={value} aria-label={name}
-        disabled={index >= 6 && units < 3} onClick={() => { close(); arrange(value) }}>
-        <AlignIcon index={index} />{name}<kbd>{key}</kbd>
-      </button>)}
+      {menu === 'arrange' && alignment.map(([value, name, key], index) => <Fragment key={value}>
+        {(index === 3 || index === 6) && <hr />}
+        <button aria-label={name} disabled={index >= 6 && units < 3} onClick={() => { close(); arrange(value) }}>
+          <AlignIcon index={index} /><span>{name}</span><kbd>{key.replaceAll(' ', ' + ')}</kbd>
+        </button>
+      </Fragment>)}
       {menu === 'extra' && <>
         {direct ? createFrame : <MultiStyles multi={multi} Colors={Colors} change={patch} />}
         <Btn name="创建副本" icon="duplicate" onClick={() => act('duplicate')}>创建副本<kbd>Ctrl D</kbd></Btn>

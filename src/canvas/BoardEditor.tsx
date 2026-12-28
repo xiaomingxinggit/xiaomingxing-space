@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, type CSSProperties, type KeyboardEvent, type FocusEvent } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, type CSSProperties, type KeyboardEvent, type FocusEvent } from 'react'
 import type { CanvasDocument, CanvasEdge, CanvasNode, TextRange } from '../../shared/board-types'
 import { center, clamp, screenPoint, tableCell, tableEditorBox, type Box, type View } from './boardModel'
 import { remapRuns, replaceRuns } from './textRuns'
@@ -89,7 +89,8 @@ export function applyEditing(state: Editing, old: CanvasDocument) {
   return { ...original, nodes: original.nodes.map(n => n.id === id ? next : n) }
 }
 
-export function BoardEditor({ state, preview, view, update, finish, cancel, save, notify, branch, range, onRange, link }: {
+export function BoardEditor({ state, preview, view, update, finish, cancel, save, notify, branch, range, onRange, link, travel }: {
+  travel: (forward: boolean) => boolean
   range?: TextRange; onRange: (range?: TextRange) => void; link: (selection?: TextRange) => void
   state: Editing; preview?: CanvasNode; view: View; update: (editor: Editing) => void; finish: (nextCell?: string) => void
   cancel: () => void; save: () => void; notify: (message: string) => void
@@ -120,6 +121,12 @@ export function BoardEditor({ state, preview, view, update, finish, cancel, save
     document.addEventListener('selectionchange', selected)
     return () => document.removeEventListener('selectionchange', selected)
   }, [id, cell, rich, onRange])
+  useLayoutEffect(() => {
+    const input = ref.current
+    if (input && range && !state.composing && (input.selectionStart !== range.from || input.selectionEnd !== range.to)) {
+      input.setSelectionRange(range.from, range.to)
+    }
+  }, [range, value, state.composing])
   if (node?.shape === 'table' && cell === '$title')
     return <TableTitleEditor {...{ node, view, state, update, finish, cancel, save }} />
   if (node && isSection(node)) return <FrameTitleEditor {...{ node, view, state, update, finish, cancel, save }} />
@@ -158,6 +165,12 @@ export function BoardEditor({ state, preview, view, update, finish, cancel, save
   function onKeyDown(e: KeyboardEvent<HTMLDivElement | HTMLTextAreaElement>) {
     if (e.nativeEvent.isComposing || state.composing) return
     const { cmd, combo } = boardChord(e.nativeEvent)
+    if (combo === 'mod+z' || combo === 'mod+shift+z' || combo === 'mod+y') {
+      if (travel(combo !== 'mod+z') || value || !state.created || node?.shape === 'text') {
+        e.preventDefault()
+        return
+      }
+    }
     const format = formatKeys[combo]
     // Shift + H/V 在输入框中是普通的大写字母。格式和文字一起预览、保存或取消。
     // 空图形刚落笔时，复制、撤销等作用于图形。文字输入后交还给原生输入框。

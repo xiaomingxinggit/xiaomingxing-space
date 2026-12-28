@@ -5,28 +5,82 @@ const font = '"Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei"
 const graphemes = new Intl.Segmenter('zh', { granularity: 'grapheme' })
 export const fontOf = (style: Style) => (style.italic ? 'italic ' : '') + (style.bold ? '700 ' : '400 ') + style.size + 'px ' + font
 
-// 按字素换行，避免拆开组合表情、代理对和变音符号。
-export function wrapText(ctx: CanvasRenderingContext2D, text: string, width: number, limit: number) {
-  const lines: string[] = []
-  let line = '', used = 0
-  for (const { segment } of graphemes.segment(text)) {
-    const newline = segment === '\n' || segment === '\r' || segment === '\r\n'
-    const advance = newline ? 0 : ctx.measureText(segment).width
-    if (newline || (line && used + advance > width)) {
-      lines.push(line)
-      if (lines.length >= limit) return lines
-      line = ''
-      used = 0
+const latin = /^[!-~\p{Script=Latin}]/u
+
+// 普通文字、富文本和连线说明共享断词规则。首个空格跟随前文。
+export function* wordChunks(text: string, limit: number) {
+  let start = 0, previous = '', continued = false
+  for (const { index, segment } of graphemes.segment(text)) {
+    const together = latin.test(previous) && !/^[-?!]/.test(previous) && latin.test(segment)
+      || segment === ' ' && previous !== ' '
+      || /^[“‘《〈（「『【〔]/.test(previous) || /^[，。！？；：、”’》〉）」』】〕…]/.test(segment)
+    const boundary = !together || segment === '\t' || previous === '\t'
+    // 超长词分段交给排版器，达到高度上限后无需扫描余下的字素。
+    if (index > start && (boundary || index - start > limit)) {
+      yield { word: text.slice(start, index), continued }
+      continued = !boundary
+      start = index
     }
-    if (!newline) {
-      line += segment
-      used += advance
-    }
+    previous = segment
   }
-  lines.push(line)
-  return lines
+  yield { word: text.slice(start), continued }
 }
 
+// 保留段落和空行。一个词整行放不下时才按字素拆开，避免拆散组合表情。
+export function wrapText(ctx: CanvasRenderingContext2D, text: string, width: number, limit: number) {
+  const lines: string[] = []
+  const cache = new Map<string, number>()
+  function measure(value: string) {
+    const known = cache.get(value)
+    if (known !== undefined) return known
+    const size = ctx.measureText(value).width
+    if (cache.size < 1024) cache.set(value, size)
+    return size
+  }
+  let line = '', used = 0
+  function finish() {
+    lines.push(line)
+    line = ''
+    used = 0
+    return lines.length >= limit
+  }
+  for (const paragraph of text.split(/\r\n?|\n/, limit)) {
+    if (paragraph.length <= 1024 && !paragraph.includes('\t') && measure(paragraph) <= width) {
+      lines.push(paragraph)
+      if (lines.length >= limit) break
+      continue
+    }
+    let previous = ''
+    for (const { word, continued } of wordChunks(paragraph, 1024)) {
+      if (word === '\t') {
+        const space = measure(' ')
+        if (line && nextTab(used, space) > width && finish()) return lines
+        used = nextTab(used, space)
+        line += word
+        continue
+      }
+      if (!continued) {
+        const advance = word.length <= 1024 ? measure(word) : Infinity
+        if (line && used + advance > width && finish()) return lines
+        if (advance <= width) {
+          line += word
+          used += advance
+          continue
+        }
+        previous = ''
+      }
+      for (const { segment } of graphemes.segment(word)) {
+        const advance = measure(previous + segment) - measure(previous)
+        if (line && used + advance > width && finish()) return lines
+        used += advance
+        line += segment
+        previous = segment
+      }
+    }
+    if (finish()) break
+  }
+  return lines
+}
 
 let measure: CanvasRenderingContext2D | null | undefined
 const cache = new WeakMap<CanvasNode, number>()

@@ -3,10 +3,9 @@ import { validBoardLink } from '../../shared/canvas-format'
 import { nodeText } from './boardModel'
 import { listPrefix, nodeStyle, textArea } from './drawing'
 import { descriptionArea, descriptionNode, noteGap, noteIndent, textLeading } from './mindGeometry'
-import { fontOf, nextTab } from './boardTypography'
+import { fontOf, nextTab, wordChunks } from './boardTypography'
 
 const graphemes = new Intl.Segmenter('zh', { granularity: 'grapheme' })
-const latin = /^[!-~\p{Script=Latin}]/u
 const measureLimit = 1024
 
 export function textRegion(node: CanvasNode) {
@@ -59,25 +58,6 @@ type Context = CanvasRenderingContext2D
 type Span = { text: string; font: string; size: number; style: InlineStyle }
 type Part = Span & { width: number }
 type Row = { size: number; width: number; font: string; parts: Part[] }
-
-// 普通和富文本说明共享断点。break-spaces 允许在每个空格之后换行，首个空格跟随前文。
-function* wordChunks(text: string, limit: number) {
-  let start = 0, previous = '', continued = false
-  for (const { index, segment } of graphemes.segment(text)) {
-    const together = latin.test(previous) && !/^[-?!]/.test(previous) && latin.test(segment)
-      || segment === ' ' && previous !== ' '
-      || /^[“‘《〈（「『【〔]/.test(previous) || /^[，。！？；：、”’》〉）」』】〕…]/.test(segment)
-    const boundary = !together || segment === '\t' || previous === '\t'
-    // 超长词分段交给排版器，达到高度上限后无需扫描余下的字素。
-    if (index > start && (boundary || index - start > limit)) {
-      yield { word: text.slice(start, index), continued }
-      continued = !boundary
-      start = index
-    }
-    previous = segment
-  }
-  yield { word: text.slice(start), continued }
-}
 
 export function* captionWords(text: string) {
   for (const { word } of wordChunks(text, Infinity)) yield word

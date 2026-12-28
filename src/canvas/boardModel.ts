@@ -166,15 +166,41 @@ export function insideLane(lane: CanvasNode, item: CanvasNode) {
     && 2 * Math.abs(offset.y) + item.height * cos + item.width * sin <= lane.height + 1e-5
 }
 
+const isContainer = (n: CanvasNode) => n.shape === 'frame' || !!n.swimlane
+
 export function frameContents(nodes: CanvasNode[], selected: string[]) {
   const ids = new Set(selected)
-  for (const f of nodes) {
-    if (!ids.has(f.id) || f.shape !== 'frame' && !f.swimlane) continue
-    for (const n of nodes) {
-      if (f.swimlane ? insideLane(f, n) : contains(f, n) && contains(f, { x: n.x + n.width, y: n.y + n.height })) ids.add(n.id)
+  if (!nodes.some(n => ids.has(n.id) && isContainer(n))) return [...ids]
+  return frameMembership(nodes)(selected)
+}
+
+// 批量对齐时所有分区共用同一份归属，避免每个分区重新扫描整张画板。
+export function frameMembership(nodes: CanvasNode[]) {
+  const frames = nodes.filter(isContainer)
+  const layer = new Map(nodes.map((n, i) => [n, i]))
+  const inside = (f: CanvasNode, n: CanvasNode) => f.swimlane ? insideLane(f, n)
+    : contains(f, n) && contains(f, { x: n.x + n.width, y: n.y + n.height })
+  // 分区与副本可能重叠。先归入内层分区，同级重叠时选图层中紧邻图形下方的容器。
+  // 直接从文件顺序推断，重开后复制、剪切、移动和删除沿用同一归属。
+  const children = new Map<string, string[]>()
+  for (const n of nodes) {
+    let owner: CanvasNode | undefined
+    for (const f of frames) {
+      if (f === n || !inside(f, n) || (isContainer(n) && inside(n, f))) continue
+      if (owner && inside(owner, f) !== inside(f, owner)) {
+        if (inside(owner, f)) owner = f
+      } else if (!owner || layer.get(f)! < layer.get(n)!) owner = f
     }
+    if (!owner) continue
+    const list = children.get(owner.id) ?? []
+    list.push(n.id)
+    children.set(owner.id, list)
   }
-  return [...ids]
+  return (selected: string[]) => {
+    const ids = new Set(selected)
+    for (const id of ids) for (const child of children.get(id) ?? []) ids.add(child)
+    return [...ids]
+  }
 }
 
 export type BoardItem = {
@@ -352,6 +378,16 @@ export function pastedSelection(part: CanvasDocument) {
   return items
 }
 
+// 放置整份副本时连同锁定内容平移。后续编辑仍由 moveSelection 检查锁定状态。
+export function translateCopy(part: CanvasDocument, delta: Point): CanvasDocument {
+  const dx = Math.round(delta.x), dy = Math.round(delta.y)
+  if (!dx && !dy) return part
+  const nodes = part.nodes.map(n => ({ ...n, x: n.x + dx, y: n.y + dy }))
+  const edges = part.edges.map(e => e.control
+    ? { ...e, control: { x: e.control.x + dx, y: e.control.y + dy } } : e)
+  return { ...part, nodes, edges }
+}
+
 export function copySelection(doc: CanvasDocument, selected: string[], delta: Point): CanvasDocument {
   const part = selectionContent(doc, selected)
   if (part.nodes.length > 1 && part.nodes.every(n => n.shape === 'mind')) {
@@ -363,17 +399,25 @@ export function copySelection(doc: CanvasDocument, selected: string[], delta: Po
     let index = 0
     part.nodes = part.nodes.map(n => order.has(n.id) ? roots[index++] : n)
   }
+  // 直接选中后加的分区时，副本先放外框再放其内容。整图复制仍保留原图层顺序。
+  const frame = part.nodes.findIndex(n => n.id === selected[0] && isContainer(n))
+  if (frame > 0) part.nodes.unshift(...part.nodes.splice(frame, 1))
   const ids = new Map(part.nodes.map(n => [n.id, uid()]))
+  // 穿透复制单个成员后不保留空组，否则独立的导图主题仍无法拖入其他分支。
+  // 按可选对象统计，一条自由线的两个锚点只算一个成员。
   const groups = new Map<string, string>()
-  const move = (p: Point) => ({ x: Math.round(p.x + delta.x), y: Math.round(p.y + delta.y) })
-  const nodes = part.nodes.map(n => {
-    if (n.group && !groups.has(n.group)) groups.set(n.group, uid())
-    return { ...n, id: ids.get(n.id)!, ...move(n), ...(n.group && { group: groups.get(n.group) }),
-      ...(n.linkTo && { linkTo: ids.get(n.linkTo) }) }
-  })
+  const seen = new Set<string>()
+  if (part.nodes.some(n => n.group)) for (const { group } of boardItems(part)) {
+    if (!group || groups.has(group)) continue
+    if (seen.has(group)) groups.set(group, uid())
+    else seen.add(group)
+  }
+  // 从图形上拆下的临时锚点须落在整数坐标，控制点则允许小数。
+  const nodes = part.nodes.map(n => ({ ...n, id: ids.get(n.id)!, x: Math.round(n.x), y: Math.round(n.y),
+    ...(n.group && { group: groups.get(n.group) }), ...(n.linkTo && { linkTo: ids.get(n.linkTo) }) }))
   const edges = part.edges.map(e => ({ ...e, id: uid(), fromNode: ids.get(e.fromNode)!, toNode: ids.get(e.toNode)!,
-    ...(e.control && { control: move(e.control) }) }))
-  return { spaceBoard: 1, nodes, edges }
+    ...(e.control && { control: { ...e.control } }) }))
+  return translateCopy({ spaceBoard: 1, nodes, edges }, delta)
 }
 
 export function localPoint(n: CanvasNode, p: Point): Point {

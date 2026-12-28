@@ -16,7 +16,7 @@ const board = (node: CanvasNode): CanvasDocument => ({ spaceBoard: 1, nodes: [no
 function editor(node: CanvasNode, view: View = { x: 0, y: 0, zoom: 1 }, range?: TextRange, cell?: string) {
   return renderToStaticMarkup(createElement(BoardEditor, {
     state: editingFor(board(node), node.id, cell), view, range,
-    update() {}, finish() {}, cancel() {}, save() {}, notify() {}, branch() {}, onRange() {}, link() {},
+    update() {}, finish() {}, cancel() {}, save() {}, notify() {}, branch() {}, onRange() {}, link() {}, travel: () => false,
   }))
 }
 

@@ -2,8 +2,11 @@ import { limitFigureTip } from './figureGeometry'
 import type { CanvasDocument, CanvasNode, Point } from '../../shared/board-types'
 import { carrySwimlanes, scaledNodeSize, updateSwimlane } from './swimlane'
 import { boardItems, bounds, center, clamp, contains, cutSelection, localPoint, rectangle, type Box } from './boardModel'
+import { edgeGeometry } from './drawing'
+import { measure, type Section } from './edgeStroke'
 
-export type Guide = { axis: 'x' | 'y'; position: number; start: number; end: number }
+// 对齐线的 axis 是对齐坐标轴。间距线则沿 axis 绘制，position 位于另一轴。
+export type Guide = { axis: 'x' | 'y'; position: number; start: number; end: number; gap?: number }
 
 export function rotatedBox(node: CanvasNode): Box {
   if (!node.angle) return node
@@ -15,13 +18,13 @@ export function rotatedBox(node: CanvasNode): Box {
 }
 
 // 只检查与浮条水平相交的内容。按上下边界分别扫描，优先就近避开其他节点。
-export function formatPosition(box: Box, obstacles: Box[], bar: Pick<Box, 'width' | 'height'>, viewport: Point): Point {
+export function formatPosition(box: Box, obstacles: Box[], bar: Pick<Box, 'width' | 'height'> & { multi?: boolean }, viewport: Point): Point {
   const small = viewport.x <= 740
   const half = bar.width / 2
   const x = small ? viewport.x / 2 : clamp(center(box).x, half + 86, viewport.x - half - 12)
   const top = small ? 61 : 76
   const bottom = Math.max(top, viewport.y - 70 - bar.height)
-  const above = box.y - bar.height - 29
+  const above = box.y - bar.height - (bar.multi && !small ? 17 : 29)
   const below = box.y + box.height + 34
   if (small) return { x, y: top <= above || below > bottom ? top : bottom }
   const occupied = obstacles.filter(n => n.x < x + half + 8 && n.x + n.width > x - half - 8
@@ -36,10 +39,21 @@ export function formatPosition(box: Box, obstacles: Box[], bar: Pick<Box, 'width
     if (n.y - 8 >= down + bar.height) break
     down = Math.max(down, n.y + n.height + 8)
   }
-  if (center(box).y < viewport.y / 2 && down <= bottom && down - below <= above - up + 8) return { x, y: down }
+  if (!bar.multi && center(box).y < viewport.y / 2 && down <= bottom && down - below <= above - up + 8) return { x, y: down }
   if (up >= top && (down > bottom || above - up <= down - below + 8)) return { x, y: up }
   if (down <= bottom) return { x, y: down }
   return { x, y: above >= top ? top : below <= bottom ? bottom : top }
+}
+
+export function lineSegments(sections: Section[]) {
+  return sections.some(s => s.p) ? measure(sections, 0.05).spans : sections
+}
+
+function crossesBox(box: Box, a: Point, b: Point) {
+  if (Math.max(a.x, b.x) < box.x || Math.min(a.x, b.x) > box.x + box.width
+    || Math.max(a.y, b.y) < box.y || Math.min(a.y, b.y) > box.y + box.height) return false
+  // 横纵投影均重叠后，还需检查线段法向，排除斜线包围盒内的空白。
+  return Math.abs(side(a, b, center(box))) * 2 <= Math.abs(b.y - a.y) * box.width + Math.abs(b.x - a.x) * box.height
 }
 
 export function boxSelection(doc: CanvasDocument, box: Box, precise: boolean) {
@@ -50,8 +64,18 @@ export function boxSelection(doc: CanvasDocument, box: Box, precise: boolean) {
     return b.x + b.width >= box.x && b.x <= box.x + box.width
       && b.y + b.height >= box.y && b.y <= box.y + box.height
   })
-  const anchors = new Set(doc.nodes.filter(n => n.shape === 'anchor' && contains(box, center(n))).map(n => n.id))
-  return [...picked.map(n => n.id), ...doc.edges.filter(e => !e.locked && anchors.has(e.fromNode) && anchors.has(e.toNode)).map(e => e.id)]
+  const anchors = new Map(doc.nodes.filter(n => n.shape === 'anchor' && !n.locked).map(n => [n.id, n]))
+  const lines = doc.edges.filter(e => {
+    const from = anchors.get(e.fromNode), to = anchors.get(e.toNode)
+    if (!from || !to || e.locked || e.mind) return false
+    const start = contains(box, center(from)), end = contains(box, center(to))
+    if (precise && (!start || !end)) return false
+    if (!precise && (start || end)) return true
+    const segments = lineSegments(edgeGeometry(e, from, to).sections)
+    return precise ? segments.every(({ a, b }) => contains(box, a) && contains(box, b))
+      : segments.some(({ a, b }) => crossesBox(box, a, b))
+  })
+  return [...picked.map(n => n.id), ...lines.map(e => e.id)]
 }
 
 export function axisDelta(d: Point) {
@@ -122,13 +146,82 @@ export function scaleSelection(doc: CanvasDocument, ids: string[], box: Box, to:
   return { ...scaled, edges }
 }
 
+function snapGap(box: Box, targets: Box[], axis: Guide['axis'], threshold: number) {
+  const cross = axis === 'x' ? 'y' : 'x'
+  const size = axis === 'x' ? 'width' : 'height'
+  const span = axis === 'x' ? 'height' : 'width'
+  const end = (b: Box) => b[axis] + b[size]
+  const crossEnd = (b: Box) => b[cross] + b[span]
+  // 每侧只保留离选区最近的两个外沿，避免跳过中间图形或两两比较。
+  let before: Box | undefined, previous: Box | undefined
+  let after: Box | undefined, next: Box | undefined
+  for (const b of targets) {
+    if (crossEnd(b) <= box[cross] || b[cross] >= crossEnd(box)) continue
+    if (end(b) <= box[axis]) {
+      if (!before || end(b) > end(before)) { previous = before; before = b }
+      else if (!previous || end(b) > end(previous)) previous = b
+    } else if (b[axis] >= end(box)) {
+      if (!after || b[axis] < after[axis]) { next = after; after = b }
+      else if (!next || b[axis] < next[axis]) next = b
+    } else return
+  }
+
+  let best: { diff: number; guides: Guide[] } | undefined
+  function consider(a: Box, b: Box, c: Box) {
+    const left = b[axis] - end(a), right = c[axis] - end(b)
+    if (left <= 0 || right <= 0) return
+    // 插入中间时两段间距同时变化，延伸首尾时只有一段变化。
+    const diff = b === box ? (right - left) / 2 : left - right
+    if (Math.abs(diff) >= threshold) return
+    const low = Math.max(a[cross], b[cross], c[cross])
+    const high = Math.min(crossEnd(a), crossEnd(b), crossEnd(c))
+    if (low >= high) return
+    const position = (low + high) / 2
+    const gap = b === box ? (left + right) / 2 : a === box ? right : left
+    const guides = [a, b].map(item => {
+      const start = end(item) + (item === box ? diff : 0)
+      return { axis, position, start, end: start + gap, gap }
+    })
+    best = { diff, guides }
+    threshold = Math.abs(diff)
+  }
+  if (before && after) consider(before, box, after)
+  if (previous && before) consider(previous, before, box)
+  if (after && next) consider(box, after, next)
+  return best
+}
+
 export function snapMove(doc: CanvasDocument, ids: string[], raw: Point, zoom: number, constrain = false) {
   const set = new Set(ids)
-  const box = bounds(doc.nodes.filter(n => set.has(n.id) && n.shape !== 'anchor').map(rotatedBox))
+  const moving = doc.nodes.filter(n => set.has(n.id) && n.shape !== 'anchor')
+  const parts = moving.map(rotatedBox)
+  // 普通图形无需遍历连线。整组拖动会携带线标识，Alt 拖出的副本只传入节点标识。
+  if (moving.length && moving.length < set.size && doc.edges.length) {
+    const edges = doc.edges.filter(e => !e.mind && (set.has(e.id) || set.has(e.fromNode) && set.has(e.toNode)))
+    const ends = new Set(edges.flatMap(e => [e.fromNode, e.toNode]))
+    const nodes = doc.nodes.filter(n => ends.has(n.id) && (n.shape === 'anchor' || set.has(n.id)))
+    // 只识别这些端点组成的自由线和生命线，按组合变换框纳入锚点与控制点。
+    for (const item of boardItems({ ...doc, nodes, edges })) {
+      const { edge } = item
+      if (!edge) continue
+      for (const n of item.nodes) parts.push(rotatedBox(n))
+      if (edge.control && edge.line !== 'straight') parts.push({ ...edge.control, width: 0, height: 0 })
+    }
+  }
+  const box = bounds(parts)
   const delta = constrain ? axisDelta(raw) : { ...raw }
   const guides: Guide[] = []
   if (!box) return { delta, guides }
-  const targets = doc.nodes.filter(n => !set.has(n.id) && n.shape !== 'anchor').map(rotatedBox)
+  const targets: Box[] = [], gapTargets: Box[] = []
+  const container = (n: CanvasNode) => n.shape === 'frame' || !!n.swimlane
+  const movingContainer = moving.some(container)
+  for (const n of doc.nodes) {
+    if (set.has(n.id) || n.shape === 'anchor') continue
+    const target = rotatedBox(n)
+    targets.push(target)
+    // 普通对齐仍看全部外沿。分区和泳道只与容器比间距，内部卡片也不会被容器挡住。
+    if (container(n) === movingContainer) gapTargets.push(target)
+  }
   for (const axis of ['x', 'y'] as const) {
     if (constrain && !delta[axis]) continue
     const cross = axis === 'x' ? 'y' : 'x'
@@ -143,9 +236,7 @@ export function snapMove(doc: CanvasDocument, ids: string[], raw: Point, zoom: n
           const diff = position - value
           if (Math.abs(diff) >= Math.abs(best)) continue
           best = diff
-          const start = Math.min(box[cross] + delta[cross], target[cross])
-          const end = Math.max(box[cross] + delta[cross] + box[span], target[cross] + target[span])
-          match = { axis, position, start, end }
+          match = { axis, position, start: target[cross], end: target[cross] + target[span] }
         }
       }
     }
@@ -153,6 +244,22 @@ export function snapMove(doc: CanvasDocument, ids: string[], raw: Point, zoom: n
       guides.push(match)
       delta[axis] += best
     }
+  }
+  if (gapTargets.length >= 2) for (const axis of ['x', 'y'] as const) {
+    if ((constrain && !delta[axis]) || guides.some(g => g.axis === axis)) continue
+    const match = snapGap({ ...box, x: box.x + delta.x, y: box.y + delta.y }, gapTargets, axis, 5 / zoom)
+    if (match) {
+      delta[axis] += match.diff
+      guides.push(...match.guides)
+    }
+  }
+  // 等距吸附会改变另一轴对齐线的端点，等两轴都确定后再延伸到选区外沿。
+  for (const guide of guides) {
+    if (guide.gap !== undefined) continue
+    const cross = guide.axis === 'x' ? 'y' : 'x'
+    const start = box[cross] + delta[cross]
+    guide.start = Math.min(guide.start, start)
+    guide.end = Math.max(guide.end, start + (cross === 'x' ? box.width : box.height))
   }
   return { delta, guides }
 }

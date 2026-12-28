@@ -225,6 +225,40 @@
   font-size: 14px; line-height: 1; color: var(--wb-blue);
   background: var(--wb-pane); box-shadow: 0 0 0 1px #3370ff; border-radius: 18px; height: 20px; min-width: 20px;
 }
+.wb-gap-guide {
+  --tick: calc(5px * var(--inv));
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
+  color: #d63384;
+  background: currentColor;
+  display: grid;
+  place-items: center;
+}
+.wb-gap-guide::before, .wb-gap-guide::after { content: ""; position: absolute; background: currentColor; }
+.wb-gap-guide[data-axis=x] { height: calc(1px * var(--inv)); }
+.wb-gap-guide[data-axis=x]::before, .wb-gap-guide[data-axis=x]::after {
+  width: calc(1px * var(--inv)); height: calc(2 * var(--tick));
+}
+.wb-gap-guide[data-axis=x]::before { left: 0; }
+.wb-gap-guide[data-axis=x]::after { right: 0; }
+.wb-gap-guide[data-axis=y] { width: calc(1px * var(--inv)); }
+.wb-gap-guide[data-axis=y]::before, .wb-gap-guide[data-axis=y]::after {
+  width: calc(2 * var(--tick)); height: calc(1px * var(--inv));
+}
+.wb-gap-guide[data-axis=y]::before { top: 0; }
+.wb-gap-guide[data-axis=y]::after { bottom: 0; }
+.wb-gap-guide span {
+  position: absolute;
+  padding: 1px 5px;
+  border-radius: 4px;
+  color: white;
+  background: #c52472;
+  font: 500 11px/15px system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  transform: scale(var(--inv)) translateY(-14px);
+}
+.wb-gap-guide[data-axis=y] span { transform: scale(var(--inv)) translateX(-50%) translateX(-6px); }
 .wb-guide { position: absolute; pointer-events: none; border: 0 dashed #4c82ff; }
 .wb-guide[data-axis=x] { border-left-width: calc(var(--inv) * 1px); }
 .wb-guide[data-axis=y] { border-top-width: calc(var(--inv) * 1px); }
@@ -233,6 +267,10 @@
 .wb-ghost { opacity: .52; display: grid; place-items: center; }
 .wb-ghost svg { position: absolute; overflow: visible; }
 .wb-plane[data-writing] .wb-node[data-picked] .wb-node-text { visibility: hidden; }
+.wb-plane[data-handles]:not([data-writing]) .wb-node:hover [data-empty-figure]::before {
+  content: '输入文本';
+  opacity: .38;
+}
 .wb-editing[data-inline] {
   field-sizing: content; padding: 0; border: 0; box-shadow: none; border-radius: 0;
   line-height: 1.4; resize: none; scrollbar-width: none; overflow-wrap: anywhere;

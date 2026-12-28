@@ -8,7 +8,12 @@ import { findShapeGroups, type LibraryIcon, type LibraryItem, type LibraryTab } 
 import { shapeIcon } from './shapes'
 import './shapeLibrary.css'
 
-type Props = { page?: MaterialPage; close: () => void; insert: (part: CanvasDocument, point?: Point) => void }
+type Props = {
+  page?: MaterialPage
+  setLibrary: (value: true | MaterialPage) => void
+  close: () => void
+  insert: (part: CanvasDocument, point?: Point) => void
+}
 type Drag = Point & { id: number; item: LibraryItem }
 const tabs = ['图形', '素材'] as const
 
@@ -42,7 +47,7 @@ const Glyph = memo(function Glyph({ icon }: { icon: LibraryIcon }) {
     fill="none" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"><GlyphPath icon={icon} /></svg>
 })
 
-export function ShapeLibrary({ close, insert, page }: Props) {
+export function ShapeLibrary({ close, insert, page, setLibrary }: Props) {
   const id = useId()
   const root = useRef<HTMLElement>(null)
   const list = useRef<HTMLDivElement>(null)
@@ -51,11 +56,7 @@ export function ShapeLibrary({ close, insert, page }: Props) {
   const moved = useRef(false)
   const [moving, setMoving] = useState<LibraryItem>()
   const [tip, setTip] = useState<(Point & { name: string })>()
-  const [tab, setTab] = useState<LibraryTab>(page ? '素材' : '图形')
-  const [seed, setSeed] = useState(page)
-  useLayoutEffect(() => {
-    if (page) { setSeed(page); setTab('素材') }
-  }, [page])
+  const tab: LibraryTab = page ? '素材' : '图形'
   const [query, setQuery] = useState('')
   const groups = useMemo(() => findShapeGroups(query, tab), [query, tab])
   const [folded, setFolded] = useState<string[]>([])
@@ -73,11 +74,10 @@ export function ShapeLibrary({ close, insert, page }: Props) {
   }
   function switchTab(next: LibraryTab) {
     if (next === tab) return
-    setSeed(undefined)
-    setTab(next)
-    filter('')
+    setLibrary(next === '图形' ? true : { query: '' })
   }
   useLayoutEffect(() => {
+    filter('')
     root.current?.querySelector<HTMLButtonElement>('[aria-selected=true]')?.focus({ preventScroll: true })
   }, [tab])
 
@@ -187,7 +187,7 @@ export function ShapeLibrary({ close, insert, page }: Props) {
     </header>
   return <aside className="wb-shape-library" data-popup="" ref={root} aria-label="更多图形" onKeyDown={key}
     onPointerMove={move} onPointerUp={up} onPointerCancel={cancel} onLostPointerCapture={cancel}>
-    {tab === '素材' ? <MaterialBrowser page={seed} dock={header} close={close} insert={insert} /> : <>
+    {tab === '素材' ? <MaterialBrowser page={page} dock={header} close={close} insert={insert} /> : <>
     {header}
     <div className="wb-library-search">
       <BoardIcon name="search" />

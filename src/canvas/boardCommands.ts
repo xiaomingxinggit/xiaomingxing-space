@@ -1,5 +1,5 @@
 import type { CanvasDocument, CanvasEdge, CanvasNode, Point, Shape, Side } from '../../shared/board-types'
-import { addMind, boardItems, bounds, center, createNode, cutSelection, displayShape, frameContents, lineTo, moveSelection,
+import { addMind, boardItems, bounds, center, createNode, cutSelection, direction, displayShape, endpoint, frameContents, frameMembership, lineTo, moveSelection,
   placeBlock, protectedMind, uid, withLineAnchors, type BoardItem, type TextNode } from './boardModel'
 import { isSection } from './frame'
 import { rotatedBox } from './boardGeometry'
@@ -172,12 +172,14 @@ export function transformBounds(items: BoardItem[]) {
 }
 
 export function arrange(doc: CanvasDocument, ids: string[], align: Align) {
-  const { picked, groups: complete } = groupSelection(doc, new Set(ids))
+  const { picked, groups: complete, locked } = groupSelection(doc, new Set(ids))
+  // 快捷键与多选浮条一致，避免只移动完整组合中未锁定的部分。
+  if (locked) return doc
   const groups = new Map<string, BoardItem[]>()
   const assigned = new Set<string>()
   for (const item of picked) {
     const grouped = item.group && complete.has(item.group)
-    if (item.locked || item.edge && !grouped) continue
+    if (item.edge && !grouped) continue
     const key = grouped ? 'group:' + item.group : item.id
     const group = groups.get(key) ?? []
     group.push(item)
@@ -186,15 +188,19 @@ export function arrange(doc: CanvasDocument, ids: string[], align: Align) {
   }
   const space = align === 'spaceX' || align === 'spaceY'
   if (groups.size < (space ? 3 : 2)) return doc
-  // 显式选择的图形按各自的组对齐。其余成员按原位置归入泳道，不参与对齐边界计算。
+  // 显式选择的图形按各自的组对齐。其余成员按原位置归入分区或泳道，不参与对齐边界计算。
+  let contents: ReturnType<typeof frameMembership> | undefined
   const items = [...groups.values()].map(group => {
     const nodes = group.flatMap(item => item.nodes)
     const ids = nodes.map(n => n.id)
-    const lanes = nodes.filter(n => n.swimlane).map(n => n.id)
-    if (lanes.length) for (const id of expandForMove(doc, lanes)) {
-      if (assigned.has(id)) continue
-      assigned.add(id)
-      ids.push(id)
+    const containers = nodes.filter(n => n.swimlane || isSection(n)).map(n => n.id)
+    if (containers.length) {
+      contents ??= frameMembership(showDocument(doc).nodes)
+      for (const id of descendants(doc, contents(containers))) {
+        if (assigned.has(id)) continue
+        assigned.add(id)
+        ids.push(id)
+      }
     }
     return { ids, box: transformBounds(group)! }
   })
@@ -202,16 +208,44 @@ export function arrange(doc: CanvasDocument, ids: string[], align: Align) {
   const axis = vertical ? 'y' : 'x', size = vertical ? 'height' : 'width'
   const rect = bounds(items.map(n => n.box))!
   const factor = align === 'middle' || align === 'center' ? 0.5 : align === 'right' || align === 'bottom' ? 1 : 0
+  if (!space) {
+    // 旋转后各边可能落在同一参考线的两侧。若已在离该线最近的整数位置，就不要重新选边。
+    const guides = items.map(({ box }) => box[axis] + factor * box[size])
+    const min = guides.reduce((a, b) => Math.min(a, b)), max = guides.reduce((a, b) => Math.max(a, b))
+    if (guides.some(g => g - min <= 0.5 && max - g <= 0.5)) return doc
+  }
   const gap = (rect[size] - items.reduce((sum, n) => sum + n.box[size], 0)) / (items.length - 1)
   let start = rect[axis]
   if (space) items.sort((a, b) => a.box[axis] - b.box[axis])
-  let next = doc
+  const shifts = new Map<string, number>()
   for (const item of items) {
     const value = space ? start : rect[axis] + factor * (rect[size] - item.box[size])
-    next = moveSelection(next, item.ids, { x: 0, y: 0, [axis]: value - item.box[axis] })
+    // 节点只能保存整数坐标。刚好半像素时向选区内取整，避免右边或下边逐次外移。
+    const delta = value - item.box[axis]
+    const shift = factor === 1 ? -Math.round(-delta) : Math.round(delta)
+    if (shift) for (const id of item.ids) shifts.set(id, shift)
     start += item.box[size] + gap
   }
-  return next
+  if (!shifts.size) return doc
+  const protectedIds = protectedMind(doc)
+  for (const n of doc.nodes) {
+    if (n.locked || protectedIds.has(n.id)) shifts.delete(n.id)
+    const shift = shifts.get(n.id)
+    if (shift && Math.abs(n[axis] + shift) > 10_000_000) return doc
+  }
+  if (!shifts.size) return doc
+  // 一次处理整批位移。即使两端分属不同的排版单位，同步平移时也要带上控制点。
+  const nodes = doc.nodes.map(n => {
+    const shift = shifts.get(n.id)
+    return shift ? { ...n, [axis]: n[axis] + shift } : n
+  })
+  const edges = doc.edges.map(e => {
+    const shift = shifts.get(e.fromNode)
+    if (!e.control || e.locked || !shift || shift !== shifts.get(e.toNode)) return e
+    return { ...e, control: { ...e.control, [axis]: e.control[axis] + shift } }
+  })
+  if (edges.some(e => e.control && Math.abs(e.control[axis]) > 10_000_000)) return doc
+  return { ...doc, nodes, edges }
 }
 
 export const opposite: Record<Side, Side> = { left: 'right', right: 'left', bottom: 'top', top: 'bottom' }
@@ -224,21 +258,31 @@ export function quickShape(doc: CanvasDocument, source: CanvasNode, side: Side, 
   const node = Object.assign(createNode(shape, at), creationDefaults(shape))
   if (originalShape === shape) {
     const { fill, color, ink, stroke, bold, size, dash, align, width, height, italic, underline, strike, adjust,
-      figureVersion, customFill, autoBorder, fillOpacity, strokeOpacity, opacity, vertical, textAngle } = source
+      figureVersion, customFill, autoBorder, fillOpacity, strokeOpacity, opacity, vertical, textAngle, angle, flipX, flipY } = source
     Object.assign(node, { fill, color, ink, stroke, bold, size, dash, align, width, height, italic, underline, strike, adjust,
-      figureVersion, customFill, autoBorder, fillOpacity, strokeOpacity, opacity, vertical, textAngle,
-      x: Math.round(at.x - width / 2), y: Math.round(at.y - height / 2) })
+      figureVersion, customFill, autoBorder, fillOpacity, strokeOpacity, opacity, vertical, textAngle, angle, flipX, flipY })
   }
-  // 松开指针处是新图形的连接点。快速复制时在两图形之间留一个常用图形的宽度。
-  const gap = 120
-  node.x = Math.round(at.x - node.width / 2)
-  node.y = Math.round(at.y - node.height / 2)
-  if (side === 'right') node.x = Math.round(dropped ? at.x : source.x + source.width + gap)
-  if (side === 'left') node.x = Math.round((dropped ? at.x : source.x - gap) - node.width)
-  if (side === 'bottom') node.y = Math.round(dropped ? at.y : source.y + source.height + gap)
-  if (side === 'top') node.y = Math.round((dropped ? at.y : source.y - gap) - node.height)
-  const placed = dropped ? node : placeBlock([node], doc.nodes)[0]
-  const result = lineTo({ ...doc, nodes: [...doc.nodes, placed] }, source, placed, side, opposite[side])
+  const d = direction(source, side)
+  // 同形副本沿用局部坐标。换成未旋转的新图形时，以拖出方向决定朝向源图的端口。
+  const toSide = originalShape === shape ? opposite[side]
+    : Math.abs(d.x) > Math.abs(d.y) ? d.x > 0 ? 'left' : 'right' : d.y > 0 ? 'top' : 'bottom'
+  if (dropped) {
+    // 三角形斜边、大括号等的端口与外接框的边中点并不重合。
+    const port = endpoint(node, toSide)
+    node.x = Math.round(node.x + at.x - port.x)
+    node.y = Math.round(node.y + at.y - port.y)
+  } else {
+    const span = (n: CanvasNode, s: Side) => s === 'left' || s === 'right' ? n.width : n.height
+    const distance = span(source, side) / 2 + 120 + span(node, toSide) / 2
+    node.x = Math.round(at.x + d.x * distance - node.width / 2)
+    node.y = Math.round(at.y + d.y * distance - node.height / 2)
+    // 旋转后按可见范围避开其他图形。源图与副本已沿自身轴分开，不让它的外接框推走副本。
+    const obstacle = (n: CanvasNode) => n.angle ? { ...n, ...rotatedBox(n) } : n
+    const box = obstacle(node)
+    const [placed] = placeBlock([box], doc.nodes.filter(n => n.id !== source.id && !n.swimlane).map(obstacle))
+    node.y += Math.round(placed.y - box.y)
+  }
+  const result = lineTo({ ...doc, nodes: [...doc.nodes, node] }, source, node, side, toSide)
   Object.assign(result.edges.at(-1)!, connectorDefaults)
   return result
 }

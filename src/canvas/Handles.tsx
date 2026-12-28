@@ -1,11 +1,10 @@
 import type { CanvasDocument, CanvasEdge, CanvasNode, Point, Side } from '../../shared/board-types'
 import type { MultiSelection } from './multiSelection'
-import { bounds } from './boardModel'
+import { canTurn, handleBox } from './rotateSelection'
 import { isAutoMind, mindSides } from './mindLayout'
 import { descendants } from './boardCommands'
 import { connectorHandle, tinyCorner } from './figureHandles'
 import { figureHandle } from './figureBounds'
-import { rotatedBox } from './boardGeometry'
 import { position } from './BoardArt'
 import { captionBounds, captionLayout } from './edgeCaption'
 import { direction, edgeGeometry, endpoint } from './drawing'
@@ -26,7 +25,7 @@ export function Handles({ multi, selected, link, nodes, doc, zoom, quick, dimens
   multi?: MultiSelection; selected?: CanvasNode; link?: CanvasEdge; nodes: CanvasNode[]; doc: CanvasDocument; zoom: number
   quick: boolean; dimensions: boolean; fold: () => void; child: (side?: Side) => void
 }) {
-  const box = selected ?? multi?.transformBox ?? bounds(nodes.map(rotatedBox))
+  const box = selected ?? handleBox(multi ?? { nodes })
   if (box && (nodes.length || multi?.transformBox)) {
     const locked = !!multi?.locked || nodes.some(n => n.locked)
     const tiny = Math.min(box.width, box.height) * zoom < 28
@@ -41,7 +40,7 @@ export function Handles({ multi, selected, link, nodes, doc, zoom, quick, dimens
     return <>
       <div className="wb-box" data-stretch={selected && !tiny && !restricted && !automatic || undefined} data-locked={locked || undefined} style={{ ...position(box), transform: rotate }}>
         {!locked && !automatic && corners.map(c => (selected?.shape !== 'table' || c.length === 2) && (!tiny || c === resizeCorner) && <div key={c} className="wb-grip" data-resize={c} />)}
-        {!locked && !tiny && !automatic && !restricted && selected && <div data-rotate="" title="旋转，按住 Shift 每次转 15°">
+        {!locked && !tiny && !automatic && !restricted && (selected || multi && canTurn(multi)) && <div data-rotate="" title="旋转，按住 Shift 每次转 15°">
           <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M4 3v2.5A10.5 10.5 0 0 0 14.5 16H17M1.7 5 4 2.5 6.4 5M15 13.6l2.5 2.4-2.5 2.3" />
           </svg>

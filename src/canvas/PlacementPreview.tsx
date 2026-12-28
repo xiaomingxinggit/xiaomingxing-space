@@ -3,7 +3,7 @@ import type { CanvasDocument, CanvasEdge, CanvasNode, Side } from '../../shared/
 import { quickShape } from './boardCommands'
 import { connect, type QuickRequest } from './boardGesture'
 import { FigurePath, position } from './BoardArt'
-import { edgeGeometry, edgeStyle, edgeTips, nodeStyle, tablePath } from './drawing'
+import { dashPattern, edgeGeometry, edgeStyle, edgeTips, nodeStyle, nodeTransform, tablePath } from './drawing'
 
 function GuideLine({ edge, from, to }: { edge: CanvasEdge; from: CanvasNode; to: CanvasNode }) {
   const { path, points } = edgeGeometry(edge, from, to)
@@ -21,6 +21,7 @@ export const PlacementPreview = memo(function PlacementPreview({ doc, node, sele
   doc: CanvasDocument; node?: CanvasNode; selected?: CanvasNode; side?: Side; pending?: QuickRequest
 }) {
   const copy = useMemo(() => {
+    if (pending?.shape) return quickShape(doc, pending.source, pending.side, { point: pending.point, shape: pending.shape })
     if (pending) return connect(doc, { start: pending.source, side: pending.side }, pending.point)
     if (!side || !selected || selected.locked || selected.shape === 'mind') return
     return quickShape(doc, selected, side)
@@ -33,8 +34,10 @@ export const PlacementPreview = memo(function PlacementPreview({ doc, node, sele
   const style = nodeStyle(n)
   return <>
     {edge && from && target && <GuideLine edge={edge} from={from} to={target} />}
-    {n.shape !== 'anchor' && <div className="wb-ghost" aria-hidden="true" style={position(n)}>
-      <svg width={n.width} height={n.height} fill={style.fill} fillOpacity={n.fillOpacity} stroke={style.color} strokeOpacity={n.strokeOpacity} strokeWidth={style.stroke} strokeLinejoin="round" strokeLinecap="round">
+    {n.shape !== 'anchor' && <div className="wb-ghost" aria-hidden="true" style={{ ...position(n), transform: nodeTransform(n) }}>
+      <svg width={n.width} height={n.height} fill={style.fill} fillOpacity={n.fillOpacity} stroke={style.color}
+        strokeOpacity={n.strokeOpacity} strokeWidth={style.stroke} strokeDasharray={dashPattern(style).join(' ') || undefined}
+        strokeLinejoin="round" strokeLinecap="round">
         <FigurePath node={n} fill={style.fill} />
         {n.shape === 'table' && <path d={tablePath(n)} fill="none" />}
       </svg>

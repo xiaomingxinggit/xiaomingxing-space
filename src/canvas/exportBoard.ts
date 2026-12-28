@@ -88,7 +88,7 @@ function paintText(ctx: Context, text: string, box: Box, style: Style, top = fal
   const start = y + (top ? padding : (height - lines.length * step) / 2)
   lines.forEach((line, i) => {
     const middle = start + (i + 0.5) * step
-    const tabs = prepared && line.includes('\t') ? tabbedCaption(ctx, line) : undefined
+    const tabs = line.includes('\t') ? tabbedCaption(ctx, line) : undefined
     if (!tabs) ctx.fillText(line, left, middle)
     if (!tabs && !style.underline && !style.strike) return
     const length = tabs?.width ?? ctx.measureText(line).width

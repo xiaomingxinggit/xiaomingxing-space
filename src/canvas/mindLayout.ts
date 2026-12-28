@@ -254,16 +254,17 @@ function write(doc: CanvasDocument, topics: Map<string, Topic>) {
   return { ...doc, nodes, edges }
 }
 
-export function reflowMind(doc: CanvasDocument, id?: string) {
+export function reflowMind(doc: CanvasDocument, target?: string | ReadonlySet<string>) {
   const topics = indexMind(doc)
-  if (id) {
-    const tree = editable(topics, id)
+  if (typeof target === 'string') {
+    const tree = editable(topics, target)
     if (!tree || !isAutoMind(tree.root.node)) return doc
     arrangeTree(tree.root, tree.root.node.layout)
   } else {
     for (const root of topics.values()) {
       if (root.parent || !isAutoMind(root.node)) continue
-      if (members(root)) arrangeTree(root, root.node.layout)
+      const all = members(root)
+      if (all && (!target || all.some(topic => target.has(topic.node.id)))) arrangeTree(root, root.node.layout)
     }
   }
   return write(doc, topics)

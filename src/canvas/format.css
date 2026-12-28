@@ -71,16 +71,40 @@
 .wb-link-info button { flex: 0 0 32px; height: 32px; }
 .wb-relations .wb-confirm:disabled { opacity: .5; cursor: not-allowed; }
 .wb-relations [role=alert] { font-size: 13px; margin: 10px 0 0; color: #d33832; }
-.wb-menu.wb-styles:has(.wb-node-actions) { padding: 5px; min-width: 198px; max-height: calc(100dvh - 24px); }
-.wb-menu .wb-node-actions button {
-  font-size: 13px; width: 100%; min-height: 32px; padding: 5px 9px; gap: 7px; justify-content: flex-start;
+.wb-menu.wb-styles:has(.wb-node-actions), .wb-at.wb-context {
+  padding: 8px 3px; min-width: 198px; width: 198px; max-height: calc(100dvh - 24px);
 }
-.wb-node-actions button > kbd, .wb-node-actions button > .wb-icon-right { margin-left: auto; color: var(--wb-muted); }
-.wb-node-actions .wb-node-levels { min-width: 188px; padding: 4px; }
-.wb-node-actions hr { margin: 4px -5px; width: calc(100% + 10px); }
-.wb-menu.wb-styles:has(.wb-node-actions) { width: 198px; }
-.wb-menu .wb-node-actions > button { white-space: nowrap; }
-.wb-menu .wb-node-actions button kbd { font-size: 12px; white-space: nowrap; }
+.wb-menu.wb-context:has(button[aria-label="缩放至 100%"]) { min-width: 192px; }
+.wb-node-actions, .wb-node-levels { display: flex; flex-direction: column; flex-shrink: 0; }
+.wb-menu .wb-node-actions button, .whiteboard .wb-at.wb-context button {
+  font-size: 14px; width: 100%; height: 30px; min-height: 30px; padding: 4px 8px; margin: 1px 0;
+  gap: 4px; border-radius: 4px; justify-content: flex-start; white-space: nowrap;
+}
+.wb-node-actions button > .wb-icon-right { margin-left: auto; color: var(--wb-muted); width: 14px; }
+.wb-node-actions button[aria-expanded=true] { background: var(--wb-hover); }
+.wb-node-actions .wb-node-levels { min-width: 192px; padding: 8px 3px; }
+.wb-node-actions hr, .wb-menu.wb-context hr { flex: none; margin: 3px -3px; width: calc(100% + 6px); }
+.wb-menu .wb-node-actions button kbd, .wb-context button kbd { margin-left: auto; font-size: 13px; white-space: nowrap; }
+.wb-local-actions { border-top: 1px solid var(--wb-border); margin: 3px -3px -4px; padding: 4px 6px 0; display: flex; justify-content: space-evenly; }
+.whiteboard .wb-at.wb-context .wb-local-actions button { width: 38px; justify-content: center; }
+.wb-turn-tip {
+  position: fixed; z-index: 11; pointer-events: none; width: 274px; padding: 16px;
+  font-size: 14px; line-height: 22px; color: var(--wb-ink); border-radius: 8px;
+  background: var(--wb-pane); border: 1px solid var(--wb-border); box-shadow: 0 5px 22px #1f23291a;
+}
+.wb-turn-tip > div {
+  display: grid; place-items: center; height: 136px; margin-bottom: 12px; border-radius: 4px;
+  background: color-mix(in srgb, var(--wb-hover) 50%, transparent); border: 1px solid var(--wb-hover);
+}
+.wb-turn-tip i {
+  width: 84px; height: 48px; position: relative; border: 2px solid var(--wb-ink);
+  border-radius: 3px; background: var(--wb-focus);
+}
+.wb-turn-tip .wb-icon { position: absolute; left: -17px; bottom: -15px; width: 13px; height: 13px; }
+@media (prefers-reduced-motion: no-preference) {
+  .wb-turn-tip i { animation: wb-turn-example 2.6s ease-in-out infinite; }
+}
+@keyframes wb-turn-example { 0%, 15%, 100% { transform: rotate(0); } 51%, 68% { transform: rotate(90deg); } }
 .wb-format.wb-float button:has(.wb-dot-swatch), .wb-format.wb-float button[aria-label="更换形状"] {
   min-width: 40px;
   justify-content: center;

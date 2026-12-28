@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction, type PointerEvent as ReactPointer } from 'react'
 import type { CanvasDocument, CanvasEdge, CanvasNode, Point, Shape, Side } from '../../shared/board-types'
-import { boardItems, center, clamp, copySelection, moveSelection, offset, pastedSelection, penStrokes, protectedMind, rectangle, localPoint, tableLayout,
+import { boardItems, center, clamp, copySelection, translateCopy, moveSelection, offset, pastedSelection, penStrokes, protectedMind, rectangle, localPoint, tableLayout,
   worldPoint, zoomAt, type Box, type View } from './boardModel'
 import { duplicateTopics, isAutoMind } from './mindLayout'
+import { multiSelection, type MultiSelection } from './multiSelection'
+import { canTurn, handleBox, turnSelection } from './rotateSelection'
 import { moveMind, planMindDrag, type MindDock } from './mindMovement'
 import { snapAdjust } from './figureHandles'
 import { adjustFigure } from './figureGeometry'
@@ -13,7 +15,7 @@ import { isSection } from './frame'
 import { togglePicked } from './boardShortcuts'
 import { expandForMove, expandSelection, pickGroups, quickShape, showDocument as visible, transformBounds } from './boardCommands'
 import { axisDelta, boxSelection, dragBox, erase, resizeBox, scaleSelection, snapMove, type Guide } from './boardGeometry'
-import { connect, hit, placeAt, presetNode, rotation, type Link, type QuickRequest } from './boardGesture'
+import { connect, hit, placeAt, pointerSide, presetNode, rotation, type Link, type QuickRequest } from './boardGesture'
 import type { Preferences } from './boardPreferences'
 import type { ToolPreset } from './ToolPalette'
 
@@ -23,6 +25,8 @@ type Config = {
   preset: ToolPreset; setTool: (tool: Tool) => void; locked: boolean; space: boolean
   selection: string[]; select: (ids: string[]) => void; closeMenu: () => void
   commit: (doc: CanvasDocument) => void; insert: (node: CanvasNode, base?: CanvasDocument, drawn?: boolean) => void
+  allowCopy: (next: CanvasDocument) => boolean
+  moved: (next: CanvasDocument, delta: Point, added?: string[]) => void
   placeLinked: (doc: CanvasDocument) => void
   changeText: (id: string, cell?: string) => void; prefs: Preferences
   insertMenu: (point: Point) => void; context: (point: Point, editCell?: string) => void; quick: (request: QuickRequest) => void
@@ -33,6 +37,7 @@ type Action =
   | { kind: 'select'; keep: string[]; precise: boolean }
   | { kind: 'resize'; corner: string; box: Box; ids: string[]; node?: CanvasNode }
   | { kind: 'rotate' | 'adjust'; node: CanvasNode }
+  | { kind: 'rotateMany'; multi: MultiSelection & { transformBox: Box }; ids: string[] }
   | { kind: 'bend'; edge: CanvasEdge }
   | { kind: 'caption'; edge: CanvasEdge; from: CanvasNode; to: CanvasNode; center: Point }
   | { kind: 'cells'; node: CanvasNode; origin: string; previous?: string; extend: boolean; add: boolean; repeat: boolean }
@@ -158,6 +163,14 @@ export function useBoardPointer(config: Config) {
       if (box) return set({ kind: 'resize', box, node: selected, ids: selection, corner })
     }
     if (rotate !== undefined && selected) return set({ kind: 'rotate', node: selected })
+    if (rotate !== undefined) {
+      const multi = multiSelection(doc, selection)
+      if (multi && canTurn(multi)) {
+        const transformBox = handleBox(multi)!
+        return set({ kind: 'rotateMany', multi: { ...multi, transformBox }, ids: selection })
+      }
+      return
+    }
     if (bend !== undefined && edge) return set({ kind: 'bend', edge })
     if (port && selected) return set({ kind: 'line', link: { start: selected, side: port as Side } })
     if (end && edge) {
@@ -165,7 +178,10 @@ export function useBoardPointer(config: Config) {
       const fixed = doc.nodes.find(n => n.id === (reverse ? edge.toNode : edge.fromNode))!
       return set({ kind: 'line', link: { start: fixed, side: reverse ? edge.toSide : edge.fromSide, replace: edge, reverse } })
     }
-    if (tool === 'arrow') return set({ kind: 'line', link: { start: node ?? pos, style: preset.edge } })
+    if (tool === 'arrow') {
+      const source = hit(visible(doc), pos, view.zoom)
+      return set({ kind: 'line', link: { start: source ?? pos, side: source && pointerSide(source, pos), style: preset.edge } })
+    }
     if (tool === 'pen') return set({ kind: 'ink', points: [pos] })
     if (tool === 'eraser') return set({ kind: 'erase', prev: pos, stroke: doc })
     if (tool !== 'select') {
@@ -312,7 +328,10 @@ export function useBoardPointer(config: Config) {
       action.previous = slot
       if (finish) {
         const result = slot ? action.result : moveMind(original, action.id, shift)
-        if (result && result !== original) commit(result)
+        if (result && result !== original) {
+          if (!slot && !original.edges.some(e => e.mind && e.toNode === action.id)) config.moved(result, shift)
+          commit(result)
+        }
       } else {
         setMindDrop(slot ? action.guide : undefined)
         const moved = moveSelection(original, action.ids, shift)
@@ -326,8 +345,17 @@ export function useBoardPointer(config: Config) {
       const snap = e.ctrlKey || e.metaKey ? { guides: [], delta: e.shiftKey ? axisDelta(delta) : delta }
         : snapMove(visible(base), action.ids, delta, view.zoom, e.shiftKey)
       setGuides(snap.guides)
-      next = moveSelection(base, action.ids, snap.delta)
-      if (finish && part) select(action.roots ?? pastedSelection(part))
+      if (part) {
+        const copy = translateCopy(part, snap.delta)
+        if (finish && copy === part) return
+        next = { ...original, nodes: [...original.nodes, ...copy.nodes], edges: [...original.edges, ...copy.edges] }
+        if (finish && !config.allowCopy(next)) return
+      } else next = moveSelection(original, action.ids, snap.delta)
+      if (finish && next !== original) {
+        const added = part && (action.roots ?? pastedSelection(part))
+        if (added) select(added)
+        config.moved(next, snap.delta, added)
+      }
     }
     if (action.kind === 'resize' && dragged) {
       const box = resizeBox(action.box, action.corner, delta, e.shiftKey || action.node?.type === 'file', action.node?.angle)
@@ -346,6 +374,10 @@ export function useBoardPointer(config: Config) {
       const angle = rotation(action.node, g.at, p, e.shiftKey)
       next = updateSwimlane(original, action.node, { ...action.node, angle })
     }
+    if (action.kind === 'rotateMany' && dragged) {
+      const { multi, ids } = action
+      next = turnSelection(original, ids, rotation(multi.transformBox, g.at, p, e.shiftKey), multi)
+    }
     if (action.kind === 'caption' && dragged) {
       const { edge, from, to, center } = action
       const patch = dragCaption(edge, from, to, { x: center.x + delta.x, y: center.y + delta.y })
@@ -358,9 +390,9 @@ export function useBoardPointer(config: Config) {
     if (action.kind === 'line') {
       const { start, replace, side } = action.link
       const point = e.shiftKey ? { x: g.at.x + axisDelta(delta).x, y: g.at.y + axisDelta(delta).y } : p
-      const target = hit(visible(original), point)
+      const target = hit(visible(original), point, g.view.zoom)
       if (!finish) setTarget(target?.id)
-      if (finish && prefs.quick && !replace && side && 'id' in start && (!dragged || !target)) {
+      if (finish && tool === 'select' && prefs.quick && !replace && side && 'id' in start && (!dragged || !target)) {
         if (dragged) return config.quick({ point, source: start, side })
         if (start.shape === 'mind') return config.child()
         const created = quickShape(original, start, side)
