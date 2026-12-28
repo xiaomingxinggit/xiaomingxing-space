@@ -5,7 +5,9 @@ import { ModuleStats } from './ModuleStats'
 import { Icon } from './Icon'
 import orbit from './assets/orbit.svg'
 import { appearance, columns, fileColor, obsidianUrl, stateOf, states, when, type Actions, type Item, type Page } from './workspace'
-import { dayCount, recentDays, recentYear } from './activity'
+import { activityRange, dayCount, rangeDays, type ActivityPreset } from './activity'
+import { ActivityFilter, type PeriodChoice } from './ActivityFilter'
+import { periodLabels } from './preferences'
 import { Heatmap } from './Heatmap'
 
 export function OpenVault({ name }: { name: string }) {
@@ -145,46 +147,53 @@ function Overview({ vault, actions, tasks, projects }: ViewProps) {
   </section>
 }
 
-function Activity({ vault, actions }: Pick<ViewProps, 'vault' | 'actions'>) {
+function Activity({ vault, actions, defaultPeriod }: Pick<ViewProps, 'vault' | 'actions'> & { defaultPeriod: ActivityPreset }) {
   const [date, setDate] = useState('')
-  const [year, setYear] = useState(true)
-  const days = useMemo(() => (year ? recentYear : recentDays)(vault.files, vault.today, vault.activity),
-    [year, vault.files, vault.today, vault.activity])
+  const [choice, select] = useState<PeriodChoice>(defaultPeriod)
+  const range = useMemo(() => typeof choice === 'object' ? choice : activityRange(vault.today, choice), [choice, vault.today])
+  const days = useMemo(() => rangeDays(vault.files, range, vault.activity), [range, vault.files, vault.activity])
   const focus = days.find(d => d.date === date)
   const counts = useMemo(() => days.map(day => ({ date: day.date, count: dayCount(day) })), [days])
   const max = Math.max(1, ...counts.map(d => d.count))
-  const title = year ? '更新热力图' : '近 7 天更新'
+  const heat = days.length > 31
+  const tickStep = Math.ceil(days.length / 7)
+  const title = choice === 365 ? '更新热力图' : (typeof choice === 'object' ? range.start + ' 至 ' + range.end : periodLabels[choice]) + '更新'
   return <section className="card activity" aria-label={title}>
-    <CardHead icon="chart" title={focus ? focus.date + ' 更新' : year ? undefined : title}>
-      {focus ? <button className="more" onClick={() => setDate('')}>{year ? '返回热力图' : '返回趋势图'}</button>
-        : <div className="switch">
-          <button className={year ? 'selected' : ''} aria-pressed={year} onClick={() => setYear(true)}>近一年</button>
-          <button className={!year ? 'selected' : ''} aria-pressed={!year} onClick={() => setYear(false)}>近 7 天</button>
-        </div>}
+    <CardHead icon="chart" title={focus ? focus.date + ' 更新' : undefined}>
+      {focus ? <button className="more" onClick={() => setDate('')}>{heat ? '返回热力图' : '返回趋势图'}</button>
+        : <ActivityFilter today={vault.today} {...{ choice, range, select }} />}
     </CardHead>
     {focus ? <div className="day-files">
       {focus.files.map(file => <FileRow key={file.path} file={file} open={actions.open} detail />)}
       {focus.missing && <p className="empty">{focus.missing} 篇文件已移走或删除</p>}
       {!dayCount(focus) && <div className="empty">这天暂无文件更新</div>}
-    </div> : year ? <Heatmap days={counts} choose={setDate} />
-      : <div className="week-chart">
+    </div> : heat ? <Heatmap key={range.start + range.end} days={counts} today={vault.today} choose={setDate} />
+      : <div className="trend">
+      <div className="trend-scroll" key={range.start + range.end}>
+        <div className={tickStep === 1 ? 'week-chart' : 'week-chart dense'} style={{ minWidth: days.length * (tickStep === 1 ? 34 : 23) }}>
+          {counts.map(({ date, count }, i) => {
+            const label = date + ' 更新 ' + count + ' 篇'
+            const tick = i === days.length - 1 || (i % tickStep === 0 && i + tickStep < days.length)
+            return <button key={date} className={date === vault.today ? 'current-day' : ''} disabled={!count}
+              aria-label={label} title={label} onClick={() => setDate(date)}>
+              <span className="plot">
+                {!!count && <span className="column-bar" style={{ height: count / max * 100 + '%' }}>
+                  <span>{count}</span>
+                </span>}
+              </span>
+              <span className="trend-date">{tick && (date === vault.today ? '今天' : date.slice(5).replace('-', '/'))}</span>
+            </button>
+          })}
+        </div>
+      </div>
       {!counts.some(d => d.count) && <span className="quiet-week">暂无文件更新</span>}
-      {counts.map(({ date, count }) => (
-        <button key={date} className={date === vault.today ? 'current-day' : ''} disabled={!count}
-          aria-label={date + ' 更新 ' + count + ' 篇'} onClick={() => setDate(date)}>
-          <span className="plot">
-            {!!count && <span className="column-bar" style={{ height: count / max * 100 + '%' }}>
-              <span>{count}</span>
-            </span>}
-          </span>
-          {date === vault.today ? '今天' : date.slice(5).replace('-', '/')}
-        </button>
-      ))}
     </div>}
   </section>
 }
 
-export function Home({ vault, actions, tasks, projects }: ViewProps) {
+export function Home({ vault, actions, tasks, projects, displayName, defaultPeriod }: ViewProps & {
+  displayName: string; defaultPeriod: ActivityPreset
+}) {
   const now = new Date()
   const hour = now.getHours()
   const greet = hour < 5 ? '夜深了' : hour < 12 ? '早上好' : hour < 18 ? '下午好' : '晚上好'
@@ -198,7 +207,7 @@ export function Home({ vault, actions, tasks, projects }: ViewProps) {
   return <>
     <div className="hero">
       <div className="hero-copy">
-        <h1>{greet}{vault.displayName && '，' + vault.displayName}<svg className="rays" viewBox="0 0 31 31" fill="none" stroke="#ff8849"
+        <h1 title={displayName || undefined}>{greet}{displayName && '，' + displayName}<svg className="rays" viewBox="0 0 31 31" fill="none" stroke="#ff8849"
           strokeWidth="3.6" strokeLinecap="round" aria-hidden="true"><path d="M4 12 7 3m6 15L24 7m-6 19 10-2" /></svg></h1>
         <div className="meta"><Icon name="daily" />{date}<span className="midline" />
           <button onClick={() => actions.go('tasks')}>{list.length === 0 ? '今天暂无安排' :
@@ -208,7 +217,7 @@ export function Home({ vault, actions, tasks, projects }: ViewProps) {
       <img className="hero-art" src={orbit} alt="" />
     </div>
     <Overview {...{ vault, actions, tasks, projects }} />
-    <Activity {...{ vault, actions }} />
+    <Activity key={vault.today} {...{ vault, actions, defaultPeriod }} />
     <div className="dash">
       <TodayStats items={list} />
       <section className="card home-projects">

@@ -2,7 +2,7 @@ import type { CreateInput, Kind, Mutation, Note, Task, TaskState } from '../shar
 
 export const pages = {
   home: '工作台', daily: '日记', inbox: '收件箱', tasks: 'TODO',
-  projects: '项目', attachments: '附件库', apps: '应用', vault: '本地资产库',
+  projects: '项目', apps: '应用', attachments: '附件库', settings: '系统设置', vault: '本地资产库',
 }
 export type Page = keyof typeof pages
 export type WorkspaceRoute = { page: Page; project: string; canvas: boolean; legacy?: boolean }

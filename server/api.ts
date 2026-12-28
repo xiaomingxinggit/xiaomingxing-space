@@ -1,13 +1,13 @@
 import { randomBytes } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { basename, isAbsolute } from 'node:path'
-import type { Folders, Mutation, Note, Snapshot, SourceFile } from '../shared/vault'
+import type { DeleteProject, Folders, Mutation, Note, Snapshot, SourceFile } from '../shared/vault'
 import { readCanvas, type CanvasState } from '../shared/canvas-format.ts'
 import { entryDate } from '../shared/daily.ts'
 import { addProgress, appendDailyTodo, editMilestone, updateProperty, updateSection } from '../shared/project-markdown.ts'
 import { containingProjectFolder, isClosed, isProjectAttachment, projectDirectory, projectHome, projectStatuses } from '../shared/projects.ts'
 import { changeProjectStatus, deleteTask, makeNote, moveTask, parseNote, taskLine, toggleTask } from './markdown.ts'
-import { readText, safeName, StorageError, validate, VaultStorage } from './storage.ts'
+import { conflict, readText, safeName, StorageError, validate, VaultStorage } from './storage.ts'
 import { projectRecord } from '../shared/project-files.ts'
 import { writeProject } from './project-actions.ts'
 import { Catalog, indexWarning, outside } from './catalog.ts'
@@ -43,8 +43,8 @@ async function readBody(req: IncomingMessage): Promise<unknown> {
   }
 }
 
-async function readMutation(req: IncomingMessage): Promise<Mutation> {
-  const m = await readBody(req) as Mutation
+async function readMutation(req: IncomingMessage): Promise<Mutation | DeleteProject> {
+  const m = await readBody(req) as Mutation | DeleteProject
   const bad = new StorageError(400, '请检查提交的文件和内容。')
   const validState = (state: unknown) => state === 'todo' || state === 'doing' || state === 'done'
   if (m?.action === 'create') {
@@ -54,6 +54,7 @@ async function readMutation(req: IncomingMessage): Promise<Mutation> {
     return m
   }
   if (typeof m?.path !== 'string' || typeof m.version !== 'string') throw bad
+  if (m.action === 'deleteProject' && Number.isFinite(m.mtime) && (m.scope === 'folder' || m.scope === 'file')) return m
   if (m.action === 'projectStatus' && typeof m.status === 'string' && Object.hasOwn(projectStatuses, m.status)
     && (m.reason === undefined || typeof m.reason === 'string')) return m
   if (m.action === 'projectInfo' && (m.mode === undefined || m.mode === 'goal' || m.mode === 'ongoing')
@@ -252,7 +253,18 @@ export function vaultHandler(root: string, backup: string, config: { indexDir: s
         const saved = await store.upload(params.get('upload')!, req, project)
         res.end(JSON.stringify({ path: saved }))
       } else {
-        const saved = await write(store, await readMutation(req), today)
+        const mutation = await readMutation(req)
+        if (mutation.action === 'deleteProject') {
+          const { path, version, mtime, scope } = mutation
+          const moved = await store.trashProject({ path, version, check(home) {
+            // 同名项目重建时，新旧主页可能使用完全相同的模板。
+            if (home.mtime !== mtime) throw conflict()
+            if (parseNote(home, folders).kind !== 'projects') throw new StorageError(400, '只能删除项目主页或独立项目。')
+          } }, scope)
+          index.invalidate()
+          return res.end(JSON.stringify(moved))
+        }
+        const saved = await write(store, mutation, today)
         const affected = Array.isArray(saved) ? saved : [saved]
         try {
           updates.sync(affected, today, true)

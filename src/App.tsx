@@ -1,15 +1,17 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Note, TaskState } from '../shared/vault'
-import { containingProjectFolder, everydayTasks, groupProjects } from '../shared/projects'
+import { containingProjectFolder, everydayTasks, groupProjects, type Project } from '../shared/projects'
 import { projectRecord } from '../shared/project-files'
 import { Apps } from './apps/Apps'
 import { tools } from './apps/registry'
 import { Attachments } from './Attachments'
 import { Projects } from './Projects'
 import { Board } from './Board'
-import { CreateDialog, DeleteTaskDialog, FileSheet, Search } from './Dialogs'
+import { CreateDialog, DeleteProjectDialog, DeleteTaskDialog, FileSheet, Search } from './Dialogs'
 import { Icon } from './Icon'
 import { Splash } from './Splash'
+import { Settings } from './Settings'
+import { usePreferences } from './preferences'
 import { VaultBrowser } from './VaultBrowser'
 import { Daily } from './Daily'
 import { dailyPath, entryDate } from '../shared/daily'
@@ -26,6 +28,7 @@ const ProjectCanvas = lazy(() => import('./canvas/ProjectCanvas'))
 type Panel = { type: 'search' } | { type: 'create'; kind: CreateKind; defaults?: TaskDefaults }
   | { type: 'file'; file: Note; edit: boolean }
   | { type: 'deleteTask'; item: Item }
+  | { type: 'deleteProject'; target: Project }
 
 function currentRoute() {
   return parseRoute(typeof window === 'undefined' ? '' : window.location.hash)
@@ -36,17 +39,18 @@ function replaceHash(route: WorkspaceRoute) {
 }
 
 export default function App() {
-  const { vault, write, upload, refresh, pending, busy, offline, error, notice, notify, clearError } = useVault()
+  const { vault, write, deleteProject, upload, refresh, pending, busy, offline, error, notice, notify, clearError } = useVault()
+  const { preferences, dark, update, persistent } = usePreferences()
+  const displayName = preferences.displayName?.trim() ?? vault?.displayName ?? ''
   const [route, setRoute] = useState(currentRoute)
   const { page, project, canvas } = route
   const canLeaveCanvas = useRef<() => boolean>(null)
   const inCanvas = canvas && page === 'projects' && !!project && !!vault
   const [todayRequest, setTodayRequest] = useState(0)
   const [period, setPeriod] = useState<Period>('全部任务')
-  const [splash, setSplash] = useState(true)
+  const [splash, setSplash] = useState(preferences.splash)
   const [side, setSide] = useState('')
   const [menu, setMenu] = useState(false)
-  const [dark, setDark] = useState(false)
   const [panel, setPanel] = useState<Panel>()
   const [draft, setDraft] = useState('')
   const [history, setHistory] = useState<string[]>([])
@@ -103,6 +107,15 @@ export default function App() {
   function close() {
     setPanel(undefined)
     clearError()
+  }
+  async function removeProject({ home, dir }: Project) {
+    const result = await deleteProject({
+      action: 'deleteProject', path: home.path, version: home.version, mtime: home.mtime, scope: dir ? 'folder' : 'file',
+    })
+    if (!result) return
+    close()
+    if (project === home.path) go('projects')
+    notify('项目已移至 ' + result.trashPath)
   }
   async function writeDay(day: string) {
     if (!vault) return
@@ -161,7 +174,7 @@ export default function App() {
     },
   }
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     document.documentElement.classList.toggle('dark', dark)
   }, [dark])
   useEffect(() => {
@@ -260,7 +273,7 @@ export default function App() {
           <IconButton name="refresh" title="刷新资产库" extra={pending ? 'spinning' : ''} disabled={pending || busy}
             onClick={() => void refresh()} />
           <IconButton name="play" title="重播开屏" onClick={() => setSplash(true)} />
-          <IconButton name={dark ? 'sun' : 'moon'} title="切换深浅色" onClick={() => setDark(!dark)} />
+          <IconButton name={dark ? 'sun' : 'moon'} title="切换深浅色" onClick={() => update({ theme: dark ? 'light' : 'dark' })} />
           <span className="barsep" />
           <div className="create">
             <button className="primary" aria-haspopup="true" aria-expanded={menu} id="new" disabled={disabled}
@@ -270,22 +283,26 @@ export default function App() {
           </div>
         </header>
         <main id="body">
-          {!inCanvas && !panel && error && (page !== 'apps' || (vault && !offline)) && <div role="alert" className="error-notice">{error} <button className="subbtn" disabled={busy}
+          {!inCanvas && !panel && error && page !== 'settings' && (page !== 'apps' || (vault && !offline)) && <div role="alert" className="error-notice">{error} <button className="subbtn" disabled={busy}
             onClick={() => { clearError(); void refresh() }}>重新读取</button></div>}
           {!inCanvas && page !== 'apps' && vault?.warnings.map(w => <div key={w} className="error-notice" role="alert">{w}</div>)}
           {inCanvas ? <Suspense fallback={<p className="empty">正在打开项目画板…</p>}>
             <ProjectCanvas key={project} canLeave={canLeaveCanvas} project={canvasProject}
-              {...{ vault, actions, refresh, error, notify, busy, upload, clearError }}
+              {...{ vault, displayName, actions, refresh, error, notify, busy, upload, clearError }}
               back={() => go('projects', undefined, project)} />
-          </Suspense> : page === 'apps'
+          </Suspense> : page === 'settings'
+            ? <Settings {...{ preferences, update, persistent, vault, offline, error, pending, refresh, busy }}
+              openVault={() => go('vault')} />
+            : page === 'apps'
             ? <Apps {...{ projects, upload, disabled }} />
             : vault ? page === 'home'
-            ? <Home {...{ vault, actions, tasks, projects }} />
+            ? <Home {...{ vault, actions, tasks, projects, displayName }} defaultPeriod={preferences.period} />
             : page === 'tasks'
             ? <Board {...{ actions, tasks, move }} today={vault.today} initialPeriod={period}
               remove={item => { settle(); setPanel({ type: 'deleteTask', item }) }} />
             : page === 'projects'
             ? <Projects {...{ vault, actions, projects, write, upload, error, busy }} path={project}
+              remove={target => { settle(); setPanel({ type: 'deleteProject', target }) }}
               openCanvas={() => { settle(); replaceRoute('projects', project, true); window.scrollTo(0, 0) }}
               enter={path => go('projects', undefined, path)} />
             : page === 'attachments'
@@ -305,6 +322,8 @@ export default function App() {
     {panel?.type === 'deleteTask' && <DeleteTaskDialog {...dialogProps} item={panel.item}
       current={timeline.get(panel.item.file.path)}
       onDeleted={() => { close(); notify('已删除任务') }} />}
+    {panel?.type === 'deleteProject' && <DeleteProjectDialog {...dialogProps} project={panel.target}
+      current={projects.find(p => p.home.path === panel.target.home.path)} remove={removeProject} />}
     {sheet && panel?.type === 'file' && vault && <FileSheet {...dialogProps} vaultName={vault.name} file={sheet} current={timeline.get(sheet.path)} viewOnly={viewOnly}
       startEditing={panel.edit} replace={open} />}
     {notice && <div id="toast" role="status">{notice}</div>}

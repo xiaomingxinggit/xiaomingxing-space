@@ -75,6 +75,11 @@ export class Catalog {
     return this.use(db => db.upsert(saved, this.folders)) ?? parseNote(saved, this.folders)
   }
 
+  // 整个目录已移走，让下一次查询先从磁盘同步，再使用索引。
+  invalidate() {
+    this.ready = false
+  }
+
   search(term: string) {
     if (!this.ready) return
     return this.use(db => this.ready ? db.search(term) : undefined)

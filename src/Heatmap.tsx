@@ -1,4 +1,4 @@
-import { memo, useState, type KeyboardEvent } from 'react'
+import { memo, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import './heatmap.css'
 
 function level(count: number) {
@@ -8,12 +8,12 @@ function level(count: number) {
 type Day = { date: string; count: number }
 const describe = ({ date, count }: Day) => date + ' 更新 ' + count + ' 篇'
 
-export const Heatmap = memo(function Heatmap({ days, choose }: { days: Day[]; choose: (date: string) => void }) {
+export const Heatmap = memo(function Heatmap({ days, today, choose }: { days: Day[]; today: string; choose: (date: string) => void }) {
   const [pointed, setPointed] = useState<number>()
   const [tab, setTab] = useState(days.length - 1)
-  const today = days.at(-1)?.date
   if (!days.length) return null
   const offset = (new Date(days[0].date + 'T12:00:00').getDay() + 6) % 7
+  const weeks = Math.ceil((days.length + offset) / 7)
   const active = days.filter(d => d.count > 0).length
   const total = days.reduce((sum, d) => sum + d.count, 0)
   function jump(event: KeyboardEvent<HTMLButtonElement>, i: number) {
@@ -26,7 +26,7 @@ export const Heatmap = memo(function Heatmap({ days, choose }: { days: Day[]; ch
     event.currentTarget.parentElement?.querySelectorAll('button')[next]?.focus()
   }
 
-  return <div className="heat">
+  return <div className="heat" style={{ '--weeks': weeks } as CSSProperties}>
     <div className="heat-calendar">
       <div className="heat-weekdays" aria-hidden="true">
         {['一', '', '三', '', '五', '', '日'].map((label, i) => <span key={i}>{label}</span>)}
@@ -35,9 +35,9 @@ export const Heatmap = memo(function Heatmap({ days, choose }: { days: Day[]; ch
         <div className="heat-year">
           <div className="heat-months" aria-hidden="true">
             {days.map(({ date }, i) => {
-              if (!date.endsWith('-01')) return null
+              if (!date.endsWith('-01') && (i || Number(date.slice(8)) > 14)) return null
               const week = Math.floor((offset + i) / 7)
-              return <span key={date} style={{ gridColumn: week + 1, justifySelf: week === 52 ? 'end' : 'start' }}>
+              return <span key={date} style={{ gridColumn: week + 1, justifySelf: week === weeks - 1 ? 'end' : 'start' }}>
                 {Number(date.slice(5, 7))}月
               </span>
             })}

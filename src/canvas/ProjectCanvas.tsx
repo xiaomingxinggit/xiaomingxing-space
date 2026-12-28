@@ -8,6 +8,7 @@ import { Whiteboard } from './Whiteboard'
 import './whiteboard.css'
 
 type Props = {
+  displayName: string
   project?: Project; vault: Snapshot; actions: Actions; refresh: Refresh; notify: (message: string) => void
   error: string; clearError: () => void; busy: boolean; upload: Upload; canLeave: Ref<() => boolean>; back: () => void
 }

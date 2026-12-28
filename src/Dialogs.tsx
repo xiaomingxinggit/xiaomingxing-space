@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import type { Note, ProjectMode, Snapshot, TaskState } from '../shared/vault'
-import { projectHome, projectModes } from '../shared/projects'
+import { projectHome, projectModes, type Project } from '../shared/projects'
 import { projectFolders } from '../shared/project-files'
 import { progressFile } from '../shared/project-tree'
 import { FileRow, IconButton } from './Views'
@@ -186,31 +186,57 @@ export function CreateDialog({ kind, vault, defaults, draft, setDraft, close, ac
   </Modal>
 }
 
+function DeleteDialog({ title, busy, close, error, disabled, confirm, children }: Pick<Shared, 'busy' | 'close' | 'error'> & {
+  title: string; disabled: boolean; confirm: () => void; children: ReactNode
+}) {
+  const dismiss = () => { if (!busy) close() }
+  return <Modal close={dismiss} label={title}>
+    <div className="dialogtitle"><h2>{title}</h2><div className="fill" />
+      <IconButton name="close" title="关闭" onClick={dismiss} disabled={busy} />
+    </div>
+    <div className="delete-confirm">
+      {children}
+      {error && <div className="error-notice" role="alert">{error}</div>}
+      <footer>
+        <button className="subbtn" disabled={busy} onClick={dismiss}>取消</button>
+        <button className="primary" disabled={busy || disabled} onClick={confirm}>{busy ? '正在删除…' : '确认删除'}</button>
+      </footer>
+    </div>
+  </Modal>
+}
+
+export function DeleteProjectDialog({ project, current, remove, busy, close, error, actions }: Omit<Shared, 'write'> & {
+  project: Project; current?: Project; remove: (project: Project) => void
+}) {
+  const { home, dir, label } = project
+  const stale = !current || current.home.readOnly || current.dir !== dir
+    || current.home.version !== home.version || current.home.mtime !== home.mtime
+  return <DeleteDialog title="删除项目" busy={busy} close={close} disabled={actions.disabled || stale}
+    error={error || (stale ? '项目已变更或只读，请关闭窗口后重新核对。' : '')} confirm={() => remove(project)}>
+    <p>确定删除「{label}」吗？</p>
+    <div className="delete-target"><Icon name={dir ? 'folder' : 'file'} /><span>{dir || home.path}</span></div>
+    <small>{dir
+      ? '整个项目文件夹将移至资产库的 .trash 目录，包括进度、里程碑、历程、画板和附件。'
+      : '只将这篇 Markdown 移至资产库的 .trash 目录，保留同名文件夹和其他文件。'}
+      需要恢复时，将{dir ? '文件夹' : '文件'}移回原位置即可。</small>
+  </DeleteDialog>
+}
+
 export function DeleteTaskDialog({ item, current, busy, close, error, actions, write, onDeleted }: Shared & {
   item: Item; current?: Note; onDeleted: () => void
 }) {
   const { file, task } = item
   const stale = current?.version !== file.version || current.readOnly
-  const dismiss = () => { if (!busy) close() }
   async function remove() {
     if (actions.disabled || stale) return
     const saved = await write({ action: 'deleteTask', path: file.path, version: file.version, line: task.line })
     if (saved) onDeleted()
   }
-  return <Modal close={dismiss} label="删除任务">
-    <div className="dialogtitle"><h2>删除任务</h2><div className="fill" />
-      <IconButton name="close" title="关闭" onClick={dismiss} disabled={busy} />
-    </div>
-    <div className="delete-task">
-      <p>确定删除「{task.label || file.title}」吗？</p>
-      <small>仅删除 {file.path} 中的第 {task.line} 行，保留文件和其他内容。</small>
-      {(error || stale) && <div className="error-notice" role="alert">{error || '来源已变化，请关闭窗口后重新核对任务。'}</div>}
-      <footer>
-        <button className="subbtn" disabled={busy} onClick={dismiss}>取消</button>
-        <button className="primary" disabled={actions.disabled || stale} onClick={remove}>确认删除</button>
-      </footer>
-    </div>
-  </Modal>
+  return <DeleteDialog title="删除任务" busy={busy} close={close} disabled={actions.disabled || stale}
+    error={error || (stale ? '来源已变化，请关闭窗口后重新核对任务。' : '')} confirm={remove}>
+    <p>确定删除「{task.label || file.title}」吗？</p>
+    <small>仅删除 {file.path} 中的第 {task.line} 行，保留文件和其他内容。</small>
+  </DeleteDialog>
 }
 
 function WebLink({ url }: { url: string }) {

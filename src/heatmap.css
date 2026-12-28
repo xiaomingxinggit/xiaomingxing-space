@@ -1,6 +1,6 @@
 .heat {
   --dot-gap: 3px;
-  --columns: repeat(53, minmax(0, 1fr));
+  --columns: repeat(var(--weeks), minmax(0, 1fr));
   font-size: 12px;
   color: var(--sub);
 }
@@ -17,11 +17,12 @@
 }
 /* 窄屏和窗口缩小时靠右显示本周，内部日期仍从左到右排列。 */
 .heat-scroll { flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: thin; direction: rtl; }
-.heat-year { min-width: 795px; padding: 0 4px 4px; direction: ltr; }
+.heat-year { min-width: calc(var(--weeks) * 15px); padding: 0 4px 4px; direction: ltr; }
 .heat-cells, .heat-months { display: grid; grid-template-columns: var(--columns); gap: var(--dot-gap); }
 .heat-cells { grid-template-rows: repeat(7, 1fr); grid-auto-flow: column; }
 .heat-months { height: 27px; white-space: nowrap; }
 .heat [data-level] { border-radius: 3px; aspect-ratio: 1; box-shadow: inset 0 0 0 1px rgb(41 67 147 / .045); }
+.heat-cells button { width: 100%; min-width: 0; max-height: 24px; }
 .heat [data-level="0"] { background: var(--soft); }
 .heat [data-level="1"] { background: #c4d6ff; }
 .heat [data-level="2"] { background: #88abff; }
@@ -36,15 +37,57 @@
 .heat-foot, .heat-key { display: flex; align-items: center; gap: 5px; }
 .heat-foot { justify-content: space-between; flex-wrap: wrap; padding: 10px 4px 17px 0; }
 .heat-key i { width: 12px; }
-.activity .switch button { font-size: 12px; padding: 4px 10px; }
-.activity .switch { background: var(--soft); }
+.activity { container-type: inline-size; }
+.activity .card-head { position: relative; }
+.activity .switch button { font-size: 12px; padding: 4px 10px; gap: 0; white-space: nowrap; }
+.activity .switch button > span:first-child { margin-right: .25em; }
+.activity .switch .range-toggle { gap: 5px; }
+.activity .switch { background: var(--soft); flex-wrap: nowrap; }
+.activity .range-toggle[aria-expanded=true] { color: var(--blue); }
+.activity-filter { display: flex; }
+.range-picker {
+  position: absolute;
+  top: calc(100% - 7px);
+  right: 0;
+  width: min(350px, 100%);
+  z-index: 3;
+  padding: 15px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--paper);
+  box-shadow: 0 10px 32px #101b3a1c, var(--halo);
+}
+.range-shortcuts, .range-picker footer { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.range-shortcuts button { padding: 6px 9px; font-size: 12px; background: var(--nav); border-radius: 7px; }
+.range-shortcuts button:hover, .range-shortcuts button[aria-pressed=true] { color: var(--blue); background: var(--selected); }
+.range-dates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 14px 0; }
+.range-dates label, .range-picker p { color: var(--sub); font-size: 12px; }
+.range-dates input { display: block; width: 100%; min-width: 0; margin-top: 5px; padding: 7px; border-radius: 8px; border: 1px solid var(--line); font-size: 13px; }
+.range-picker p { margin-bottom: 10px; color: var(--gold); }
+.range-picker footer { justify-content: flex-end; gap: 10px; }
+.range-picker .primary { font-size: 13px; }
+.trend { position: relative; }
+.trend-scroll { direction: rtl; overflow-x: auto; scrollbar-width: thin; }
+.trend-scroll .week-chart { direction: ltr; }
+.trend-date { height: 21px; white-space: nowrap; }
+.week-chart.dense { padding-inline: 7px; }
+.week-chart button:focus-visible { outline-offset: -2px; }
+@container (max-width: 470px) {
+  .activity .switch button { padding-inline: 7px; }
+  .activity .card-head { gap: 5px; }
+  .activity .switch .range-toggle span { display: none; }
+}
+@container (max-width: 340px) {
+  .activity .switch button { padding-inline: 6px; }
+  .activity .switch button > span:first-child { display: none; }
+  .range-picker { padding: 12px; }
+  .range-dates { grid-template-columns: 1fr; }
+}
 @media (max-width: 740px) {
   .heat-calendar { gap: 4px; }
   .heat { font-size: 11px; }
-  .heat-year { min-width: 1006px; }
+  .heat-year { min-width: calc(var(--weeks) * 19px); }
   .heat-key { gap: 3px; }
   .heat-key i { width: 10px; }
-  .activity .switch button { padding-inline: 7px; }
-  .activity .card-head { gap: 6px; }
   .activity .card-head h2 { font-size: 15px; }
 }

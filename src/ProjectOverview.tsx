@@ -94,7 +94,7 @@ function EditOverview({ project, write, busy, actions, error, sheet, close }: Pr
   </Modal>
 }
 
-export function ProjectOverview(props: ProjectTools) {
+export function ProjectOverview(props: ProjectTools & { remove: (project: Project) => void }) {
   const { project, actions, write } = props
   const { home, dir, goal, mode, history } = project
   const end = history.find(event => event.status === (home.status === 'stopped' ? '已终止' : '已完成'))
@@ -124,6 +124,7 @@ export function ProjectOverview(props: ProjectTools) {
           <Icon name="down" />
         </label>
         <button className="subbtn" onClick={() => actions.open(home)}><Icon name="file" />打开主页</button>
+        <IconButton name="trash" title="删除项目" extra="project-delete" disabled={locked} onClick={() => props.remove(project)} />
       </div>
     </header>
     <section className="card project-glance" aria-label="项目概览">

@@ -2,13 +2,13 @@ import { isUtf8 } from 'node:buffer'
 import { createHash, randomUUID } from 'node:crypto'
 import type { Stats } from 'node:fs'
 import * as fs from 'node:fs/promises'
-import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { Readable } from 'node:stream'
 import { setTimeout as delay } from 'node:timers/promises'
 import { promisify } from 'node:util'
 import { gzip } from 'node:zlib'
 import type { Attachment, SourceFile } from '../shared/vault'
-import { isProjectAttachment, projectDirectory, projectHome } from '../shared/projects.ts'
+import { containingProjectFolder, isProjectAttachment, projectDirectory, projectHome } from '../shared/projects.ts'
 import { projectFolders, projectRecord } from '../shared/project-files.ts'
 import { initialProgress, progressFile } from '../shared/project-tree.ts'
 import { canvasFile } from '../shared/canvas-format.ts'
@@ -363,6 +363,43 @@ export class VaultStorage {
           await fs.unlink(join(staging, progressFile)).catch(() => {})
           for (const part of [...projectFolders, '']) await fs.rmdir(join(staging, part)).catch(() => {})
         }
+      }
+    })
+  }
+
+  trashProject(project: HomeVersion, scope: 'folder' | 'file') {
+    return this.run(async () => {
+      const { path } = project
+      const dir = projectDirectory(path, this.projects)
+      if (scope !== (dir ? 'folder' : 'file')) throw new StorageError(400, '项目与删除范围不匹配。')
+      await this.checkHome(project)
+      if (!dir) {
+        const owner = containingProjectFolder(path, this.projects)
+        if (path.startsWith('_Attachments/') || isProjectAttachment(path, this.projects) || projectRecord(path, owner)
+          || (owner && await info(join(this.root, owner, projectHome)))) {
+          throw new StorageError(400, '项目内的记录和附件不能作为独立项目删除。')
+        }
+      }
+
+      // 在库内分配独占的回收目录。同盘整体改名，保留附件和隐藏文件，不遍历或清空原目录。
+      const trash = join(this.root, '.trash')
+      if (!await info(trash)) await fs.mkdir(trash)
+      if (!await checkDirectory(trash, await fs.lstat(trash))) throw denied()
+      const bucket = await fs.mkdtemp(join(trash, 'Space-' + new Date().toLocaleDateString('sv-SE') + '-'))
+      const removedPath = dir ?? path
+      const trashPath = '.trash/' + basename(bucket) + '/' + basename(removedPath)
+      const destination = join(this.root, trashPath)
+      try {
+        if (!await checkDirectory(bucket, await fs.lstat(bucket))) throw denied()
+        if (await info(destination)) throw conflict()
+        await this.checkHome(project)
+        await fs.rename(join(this.root, removedPath), destination)
+        return { removedPath, trashPath }
+      } catch (error) {
+        await fs.rmdir(bucket).catch(() => {})
+        if (codeOf(error) === 'ENOENT') throw conflict()
+        if (codeOf(error) === 'EBUSY') throw new StorageError(423, '项目正在被占用，请关闭相关文件后重试。')
+        throw error
       }
     })
   }

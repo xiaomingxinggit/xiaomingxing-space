@@ -1,10 +1,52 @@
 import { expect, it } from 'vitest'
 import type { Note } from '../shared/vault'
-import { recentDays, recentYear } from '../src/activity'
+import { activityRange, rangeDays, recentDays, recentYear } from '../src/activity'
 
 function note(title: string, mtime: number): Note {
   return { title, path: title + '.md', mtime, raw: '', version: '', kind: 'notes', tasks: [], readOnly: false }
 }
+
+it('滚动范围包含今天，跨年和跨闰年都按日历天数计算', () => {
+  for (const [days, start] of [
+    [7, '2024-12-26'], [14, '2024-12-19'], [30, '2024-12-03'], [90, '2024-10-04'], [365, '2024-01-03'],
+  ] as const) {
+    const range = activityRange('2025-01-01', days)
+    expect(range).toEqual({ start, end: '2025-01-01' })
+    expect(rangeDays([], range)).toHaveLength(days)
+  }
+})
+
+it('周一为起点，本周截至今天，上周完整覆盖周一到周日', () => {
+  expect(activityRange('2025-01-01', '本周')).toEqual({ start: '2024-12-30', end: '2025-01-01' })
+  expect(activityRange('2025-01-05', '本周')).toEqual({ start: '2024-12-30', end: '2025-01-05' })
+  expect(activityRange('2025-01-06', '本周')).toEqual({ start: '2025-01-06', end: '2025-01-06' })
+  expect(activityRange('2025-01-06', '上周')).toEqual({ start: '2024-12-30', end: '2025-01-05' })
+})
+
+it('本月截至今天，上月覆盖完整自然月，兼容大小月和闰日', () => {
+  expect(activityRange('2024-03-12', '本月')).toEqual({ start: '2024-03-01', end: '2024-03-12' })
+  expect(activityRange('2024-03-31', '上月')).toEqual({ start: '2024-02-01', end: '2024-02-29' })
+  expect(activityRange('2025-03-01', '上月')).toEqual({ start: '2025-02-01', end: '2025-02-28' })
+  expect(activityRange('2026-01-01', '上月')).toEqual({ start: '2025-12-01', end: '2025-12-31' })
+})
+
+it('单日自定义范围以本地午夜为界，合并历史和文件时间并去重', () => {
+  const start = '2024-03-10'
+  const first = note('开始', new Date(2024, 2, 10).getTime())
+  const last = note('结束', new Date(2024, 2, 11).getTime() - 1)
+  const files = [note('昨天', first.mtime - 1), first, last, note('明天', last.mtime + 1)]
+  const history = { [start]: [first.path, last.path, '移走.md', '移走.md'] }
+  expect(rangeDays(files, { start, end: start }, history)).toEqual([
+    { date: start, files: [last, first], missing: 1 },
+  ])
+})
+
+it('拒绝错误日期、倒序和超过 365 天的自定义范围', () => {
+  expect(rangeDays([], { start: '2025-02-29', end: '2025-03-01' })).toEqual([])
+  expect(rangeDays([], { start: '2025-01-01', end: '' })).toEqual([])
+  expect(rangeDays([], { start: '2025-01-02', end: '2025-01-01' })).toEqual([])
+  expect(rangeDays([], { start: '2024-01-01', end: '2024-12-31' })).toEqual([])
+})
 
 it('按本地日历跨年分组，保留没有更新的日期，排除范围外和无效时间', () => {
   const start = note('最早', new Date(2025, 11, 29).getTime())

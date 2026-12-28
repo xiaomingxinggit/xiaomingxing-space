@@ -55,6 +55,13 @@ export interface CreateInput {
   day?: string
 }
 
+// 删除移动的是文件或目录，返回回收位置，不会返回一篇修改后的笔记。
+export type DeleteProject = Pick<SourceFile, 'path' | 'version' | 'mtime'> & {
+  action: 'deleteProject'
+  scope: 'folder' | 'file'
+}
+export type DeletedProject = { removedPath: string; trashPath: string }
+
 export type Mutation =
   | { action: 'create'; input: CreateInput }
   | { action: 'projectStatus'; path: string; version: string; status: ProjectStatus; reason?: string }

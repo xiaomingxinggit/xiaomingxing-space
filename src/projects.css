@@ -90,6 +90,10 @@
   color: var(--sub);
 }
 .project-card-foot time { margin-left: auto; }
+.project-card-foot .project-delete { position: relative; margin: -6px -6px -6px 3px; }
+.project-options .project-delete { width: 36px; height: 36px; border: 1px solid var(--line); background: var(--paper); }
+.iconbtn.project-delete:not(:disabled):hover { color: #bf3140; background: #fff0f1; }
+.dark .iconbtn.project-delete:not(:disabled):hover { color: #ff9ca6; background: #ff75851f; }
 .project-card-foot .ico { width: 15px; }
 .project-card-foot .ico + .ico { margin-left: 9px; }
 .project-back { margin: 28px 0 19px; flex-wrap: wrap; gap: 10px; }

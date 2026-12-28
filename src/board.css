@@ -151,12 +151,6 @@
 .move-grip select { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; }
 .move-grip:has(:disabled) { display: none; }
 .task .move-grip { margin: 0; }
-.delete-task { padding: 20px 22px; overflow-wrap: anywhere; }
-.delete-task p { font-size: 15px; color: var(--ink); }
-.delete-task small { display: block; margin: 8px 0 22px; color: var(--sub); font-size: 13px; }
-.delete-task footer { justify-content: flex-end; gap: 10px; }
-.delete-task .primary { background: #c43844; box-shadow: none; }
-.delete-task .primary:hover { background: #af2c39; }
 .ticket-foot { margin-top: 19px; gap: 7px; flex-wrap: wrap; }
 .ticket-source, .ticket-foot time { gap: 5px; font-size: 11.5px; line-height: 23px; }
 .ticket-source {

@@ -3,6 +3,7 @@ import { projectModes, projectStatuses, type Project } from '../shared/projects'
 import type { Attachment, Note, ProjectStatus, Snapshot } from '../shared/vault'
 import { AttachmentPreview, AttachmentRow, useAttachmentInput } from './Attachments'
 import { Icon, IconPath } from './Icon'
+import { IconButton } from './Views'
 import { ProjectTree } from './ProjectTree'
 import { ProjectProgress } from './ProjectProgress'
 import { Progress, ProjectOverview, type ProjectDraft, type ProjectTools } from './ProjectOverview'
@@ -13,6 +14,7 @@ import './projects.css'
 type Props = {
   vault: Snapshot; projects: Project[]; path: string; actions: Actions; write: Write; upload: Upload
   enter: (path: string) => void
+  remove: (project: Project) => void
   busy: boolean; error: string; openCanvas: () => void
 }
 
@@ -22,7 +24,9 @@ const statusOf = (file: Note) => file.status || 'active'
 const orders = { active: '进行中优先', milestone: '里程碑日期', recent: '最近更新' }
 const priority = (p: Project) => p.closed ? 2 : statusOf(p.home) === 'active' ? 0 : 1
 
-function ProjectCard({ project, today, enter }: { project: Project; today: string } & Pick<Props, 'enter'>) {
+function ProjectCard({ project, today, enter, remove, disabled }: {
+  project: Project; today: string; disabled: boolean
+} & Pick<Props, 'enter' | 'remove'>) {
   const { home, updated, goal, attachments } = project
   const status = statusOf(home)
   const next = project.nextMilestone
@@ -46,6 +50,8 @@ function ProjectCard({ project, today, enter }: { project: Project; today: strin
     <span className="project-card-foot">
       {project.dir ? <><Icon name="attachments" />{attachments.length} 个附件</> : '单文件'}
       <time title={new Date(updated).toLocaleString()}>{when(updated)}</time>
+      <IconButton name="trash" title={'删除项目「' + project.label + '」'} extra="project-delete"
+        disabled={disabled || home.readOnly} onClick={() => remove(project)} />
     </span>
   </article>
 }
@@ -165,7 +171,8 @@ export function Projects(props: Props) {
         </label>
       </div>
       {visible.length ? <div className="project-grid">
-        {visible.map(p => <ProjectCard key={p.home.path} project={p} today={props.vault.today} enter={enter} />)}
+        {visible.map(p => <ProjectCard key={p.home.path} project={p} today={props.vault.today} enter={enter}
+          remove={props.remove} disabled={actions.disabled} />)}
       </div> : <div className="card project-blank"><Icon name="search" />
         <h2>没有匹配的项目</h2><button onClick={() => { setFilter('all'); setQuery('') }}>清除筛选</button>
       </div>}

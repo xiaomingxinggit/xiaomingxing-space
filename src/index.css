@@ -335,7 +335,8 @@ kbd {
   position: relative;
   margin-bottom: 8px;
 }
-.hero-copy { flex: none; z-index: 1; }
+.hero-copy { flex: none; max-width: 53%; z-index: 1; }
+.hero-copy h1 { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 h1 {
   color: var(--ink);
   font-weight: 680;
@@ -963,6 +964,14 @@ pre span { display: block; padding: 0 16px; }
 #popup footer small { overflow-wrap: anywhere; }
 #popup .error-notice + footer { margin-top: 16px; }
 #popup .primary { font-size: 13px; }
+.delete-confirm { padding: 20px 22px; overflow-wrap: anywhere; }
+.delete-confirm p { font-size: 15px; color: var(--ink); }
+.delete-confirm small { display: block; margin: 8px 0 22px; color: var(--sub); font-size: 13px; line-height: 1.7; }
+.delete-confirm footer { justify-content: flex-end; gap: 10px; }
+.delete-confirm .primary { background: #c43844; box-shadow: none; }
+.delete-confirm .primary:hover { background: #af2c39; }
+.delete-target { display: flex; align-items: center; gap: 9px; margin: 14px 0 12px; padding: 10px 12px; color: var(--ink); background: var(--nav); border-radius: 9px; font-size: 13px; }
+.delete-target .ico { color: var(--sub); }
 #query {
   flex: 1;
   min-width: 0;

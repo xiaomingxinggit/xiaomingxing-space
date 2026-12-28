@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { Mutation, Note, Snapshot } from '../shared/vault'
+import type { DeletedProject, DeleteProject, Mutation, Note, Snapshot } from '../shared/vault'
 
 export type Upload = (files: File[], project?: Note, onStored?: (path: string) => void) => Promise<boolean>
 export type Refresh = (force?: boolean) => Promise<Snapshot | undefined>
@@ -13,7 +13,7 @@ export function useUnsaved(dirty: boolean) {
   }, [dirty])
 }
 
-async function request<T>(token = 'vault', mutation?: Mutation): Promise<T> {
+async function request<T>(token = 'vault', mutation?: Mutation | DeleteProject): Promise<T> {
   const response = await fetch('/api/vault', {
     method: mutation ? 'POST' : 'GET',
     cache: 'no-store',
@@ -81,7 +81,7 @@ export function useVault() {
     return () => window.clearTimeout(timeout)
   }, [notice])
 
-  async function write(mutation: Mutation) {
+  async function mutate<T>(send: (token: string) => Promise<T>) {
     if (writing.current || !vault || vault.readOnly || scanError) return
     writing.current = true
     scanning.current = false
@@ -90,15 +90,9 @@ export function useVault() {
     setBusy(true)
     setError('')
     try {
-      const { related = [], ...saved } = await request<Note & { related?: Note[] }>(vault.token, mutation)
-      const changes = [saved, ...related]
-      const paths = new Set(changes.map(file => file.path))
-      setVault(current => current && ({
-        ...current, files: [...changes, ...current.files.filter(f => !paths.has(f.path))],
-      }))
-      return saved
+      return await send(vault.token)
     } catch (e) {
-      const message = e instanceof TypeError ? '保存结果未知，请检查原文件后再操作。' : (e as Error).message
+      const message = e instanceof TypeError ? '操作结果未知，请检查原文件后再操作。' : (e as Error).message
       writing.current = false
       await refresh()
       setError(message)
@@ -106,6 +100,34 @@ export function useVault() {
       writing.current = false
       setBusy(false)
     }
+  }
+
+  function write(mutation: Mutation) {
+    return mutate(async token => {
+      const { related = [], ...saved } = await request<Note & { related?: Note[] }>(token, mutation)
+      const changes = [saved, ...related]
+      const paths = new Set(changes.map(file => file.path))
+      setVault(current => current && ({
+        ...current, files: [...changes, ...current.files.filter(f => !paths.has(f.path))],
+      }))
+      return saved
+    })
+  }
+
+  async function deleteProject(mutation: DeleteProject) {
+    const result = await mutate(token => request<DeletedProject>(token, mutation))
+    if (!result) return
+    const { removedPath } = result
+    const keep = (path: string) => path !== removedPath && !path.startsWith(removedPath + '/')
+    // 先移除已确认回收的原件，即使随后重读失败，也不会展示已移走的项目。
+    setVault(current => current && ({
+      ...current,
+      files: current.files.filter(file => keep(file.path)),
+      directories: current.directories.filter(keep),
+      attachments: current.attachments.filter(file => keep(file.path)),
+    }))
+    void refresh()
+    return result
   }
 
   const upload: Upload = async (files, project, onStored) => {
@@ -148,5 +170,5 @@ export function useVault() {
     }
   }
 
-  return { vault, busy, pending, offline: !!scanError, error, notice, refresh, write, upload, notify: setNotice, clearError: () => setError('') }
+  return { vault, busy, pending, offline: !!scanError, error, notice, refresh, write, deleteProject, upload, notify: setNotice, clearError: () => setError('') }
 }

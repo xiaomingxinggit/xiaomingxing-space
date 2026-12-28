@@ -62,6 +62,7 @@ import { ImageCropDialog } from './ImageCropDialog'
 const CodeDiagram = lazy(() => import('./CodeDiagram').then(m => ({ default: m.CodeDiagram })))
 
 type Props = {
+  displayName: string
   project: Project; vault: Snapshot; guard: Ref<() => boolean>; exit: () => void; refresh: Refresh
   preview: (file: Attachment) => void; locked: boolean; error: string; clearError: () => void; busy: boolean
   upload: Upload; notify: (message: string) => void
@@ -78,7 +79,7 @@ const append = (doc: CanvasDocument, part: CanvasDocument): CanvasDocument => ({
 
 export function Whiteboard(props: Props) {
   const { project, vault, notify, busy } = props
-  const signature = Array.from(vault.displayName.replace(/[\r\n]+/g, ' ').trim()).slice(0, 64).join('') || '我'
+  const signature = Array.from(props.displayName.replace(/[\r\n]+/g, ' ').trim()).slice(0, 64).join('') || '我'
   const [view, setView] = useState<View>({ x: 0, y: 0, zoom: 1 })
   const plane = useRef<HTMLDivElement>(null)
   const [picked, setPicked] = useState<string[]>([])

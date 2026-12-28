@@ -102,6 +102,79 @@ function post(payload: unknown, token: string, from = origin) {
   })
 }
 
+it('删除已结束项目后搜索与附件立即失效，回收目录保留画板和原文，同名前缀的项目不受影响', async () => {
+  const dir = '03_Projects/海报'
+  const path = dir + '/项目主页.md'
+  const other = dir + '二期/项目主页.md'
+  const raw = '---\nstatus: completed\n---\n# 海报终稿'
+  await mkdir(join(root, dir, '附件'), { recursive: true })
+  await mkdir(join(root, dir + '二期'))
+  await writeFile(join(root, path), raw)
+  await writeFile(join(root, dir, '附件/图.png'), 'pixels')
+  await writeFile(join(root, dir, '项目画板.canvas'), '{}')
+  await writeFile(join(root, dir, '项目进度.md'), '- [x] 完成打样')
+  await writeFile(join(root, other), '# 新海报')
+  const before: Snapshot = await (await get()).json()
+  const { version, mtime } = before.files.find(f => f.path === path)!
+  expect(await search('完成打样')).toEqual([dir + '/项目进度.md'])
+  const response = await post({ action: 'deleteProject', scope: 'folder', path, version, mtime }, before.token)
+  expect(response.status).toBe(200)
+  const { removedPath, trashPath } = await response.json()
+  expect(removedPath).toBe(dir)
+  expect(trashPath).toMatch(/^\.trash\/Space-[^/]+\/海报$/)
+  expect(await readFile(join(root, trashPath, '项目主页.md'), 'utf8')).toBe(raw)
+  expect(await readFile(join(root, trashPath, '项目画板.canvas'), 'utf8')).toBe('{}')
+  expect(await readFile(join(root, trashPath, '附件/图.png'), 'utf8')).toBe('pixels')
+  expect(await search('完成打样')).toEqual([])
+  const after: Snapshot = await (await get()).json()
+  expect(after.files.map(f => f.path)).toEqual([other])
+  expect(after.attachments).toHaveLength(0)
+  expect(after.directories).not.toContain(dir)
+  expect(after.directories.some(d => d.startsWith('.trash'))).toBe(false)
+})
+
+it('同一目录重新创建同名项目，即使主页正文相同，旧确认也不能移动新项目', async () => {
+  const dir = join(root, '03_Projects/同名')
+  const path = '03_Projects/同名/项目主页.md'
+  await mkdir(dir, { recursive: true })
+  await writeFile(join(root, path), '# 同名')
+  const { files: [first], token }: Snapshot = await (await get()).json()
+  await rename(dir, join(tmp, '旧项目'))
+  await mkdir(dir)
+  await writeFile(join(root, path), first.raw)
+  const time = new Date(first.mtime + 60000)
+  await utimes(join(root, path), time, time)
+  const remove = { action: 'deleteProject', scope: 'folder', path, version: first.version, mtime: first.mtime }
+  expect((await post(remove, token)).status).toBe(409)
+  expect((await post({ ...remove, mtime: undefined }, token)).status).toBe(400)
+  expect(await readFile(join(root, path), 'utf8')).toBe(first.raw)
+})
+
+it('只允许确认范围符合的项目原件，拒绝普通笔记、无效令牌和过期版本', async () => {
+  await mkdir(join(root, '03_Projects/摄影'), { recursive: true })
+  const path = '03_Projects/摄影.md'
+  const home = '03_Projects/摄影/项目主页.md'
+  for (const name of [path, home, '其他.md']) await writeFile(join(root, name), '# 摄影')
+  const { files, token }: Snapshot = await (await get()).json()
+  const { version, mtime } = files.find(f => f.path === path)!
+  const remove = { action: 'deleteProject', scope: 'file', path, version, mtime }
+  expect((await post(remove, 'invalid')).status).toBe(403)
+  expect((await post({ ...remove, scope: 'folder' }, token)).status).toBe(400)
+  expect((await post({ ...remove, scope: undefined }, token)).status).toBe(400)
+  expect((await post({ ...remove, path: home }, token)).status).toBe(400)
+  expect((await post({ ...remove, path: '其他.md', mtime: files.find(f => f.path === '其他.md')!.mtime }, token)).status).toBe(400)
+  await writeFile(join(root, path), '# 新版')
+  expect((await post(remove, token)).status).toBe(409)
+  expect(await readFile(join(root, path), 'utf8')).toBe('# 新版')
+  const next: Snapshot = await (await get()).json()
+  const current = next.files.find(f => f.path === path)!
+  const result = await post({ ...remove, version: current.version, mtime: current.mtime }, token)
+  expect(result.status).toBe(200)
+  expect(await readFile(join(root, (await result.json()).trashPath), 'utf8')).toBe('# 新版')
+  expect(await readFile(join(root, home), 'utf8')).toBe('# 摄影')
+  expect(await readFile(join(root, '其他.md'), 'utf8')).toBe('# 摄影')
+})
+
 it('读取指定空库不会初始化文件、泄露完整路径或缓存数据', async () => {
   const response = await get()
   expect(response.headers.get('cache-control')).toContain('no-store')

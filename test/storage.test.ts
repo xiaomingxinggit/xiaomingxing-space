@@ -212,6 +212,110 @@ it('附件写入中断只清理本次临时文件，保留同名原件，库只�
   }
 })
 
+it('删除项目只整体移动目标目录，保留原件和目录结构，扫描排除回收目录，移回后可恢复', async () => {
+  const dir = '03_Projects/摄影'
+  const [home] = await storage.createProject(dir + '/项目主页.md', original)
+  const [other] = await storage.createProject('03_Projects/摄影集/项目主页.md', original)
+  const image = Buffer.from([0, 34, 255])
+  await writeFile(join(vault, dir, '附件/原图.png'), image)
+  await writeFile(join(vault, dir, '项目画板.canvas'), '{"nodes":[]}')
+  await writeFile(join(vault, dir, '.自定义'), '保留隐藏文件')
+  await mkdir(join(vault, '_Attachments'))
+  await writeFile(join(vault, '_Attachments/原图.png'), image)
+
+  const { removedPath, trashPath } = await storage.trashProject(home, 'folder')
+  expect(removedPath).toBe(dir)
+  expect(trashPath).toMatch(/^\.trash\/Space-\d{4}-\d{2}-\d{2}-[^/]+\/摄影$/)
+  expect(await readdir(join(vault, '03_Projects'))).toEqual(['摄影集'])
+  expect(await readFile(join(vault, other.path), 'utf8')).toBe(original)
+  expect(await readFile(join(vault, trashPath, '附件/原图.png'))).toEqual(image)
+  expect(await readFile(join(vault, trashPath, '项目画板.canvas'), 'utf8')).toBe('{"nodes":[]}')
+  expect(await readFile(join(vault, trashPath, '.自定义'), 'utf8')).toBe('保留隐藏文件')
+  const scan = await storage.scan()
+  expect(scan.files.every(f => f.path.startsWith('03_Projects/摄影集/'))).toBe(true)
+  expect(scan.directories.every(d => !d.startsWith('.trash'))).toBe(true)
+  expect(scan.attachments.map(f => f.path)).toEqual(['_Attachments/原图.png'])
+  await rename(join(vault, trashPath), join(vault, removedPath))
+  expect((await storage.scan()).files).toContainEqual(expect.objectContaining({ path: home.path, raw: original }))
+})
+
+it('独立项目只移走原文，并发重复请求只成功一次，重名项目分别保留', async () => {
+  const file = await storage.create('03_Projects/独立.md', '第一版', false)
+  const [first, second] = await Promise.allSettled([storage.trashProject(file, 'file'), storage.trashProject(file, 'file')])
+  expect(first.status).toBe('fulfilled')
+  expect(second).toMatchObject({ status: 'rejected', reason: { status: 409 } })
+  if (first.status !== 'fulfilled') throw first.reason
+  expect(first.value.removedPath).toBe(file.path)
+  const next = await storage.create(file.path, '第二版', false)
+  const { trashPath } = await storage.trashProject(next, 'file')
+  expect(await readFile(join(vault, first.value.trashPath), 'utf8')).toBe('第一版')
+  expect(await readFile(join(vault, trashPath), 'utf8')).toBe('第二版')
+})
+
+it('回收目录以本地日历日期命名，方便根据操作日期找回项目', async () => {
+  const file = await storage.create('03_Projects/旧项目.md', original, false)
+  vi.useFakeTimers({ toFake: ['Date'] })
+  try {
+    vi.setSystemTime(new Date(2026, 11, 29, 0, 15))
+    const { trashPath } = await storage.trashProject(file, 'file')
+    expect(trashPath).toMatch(/^\.trash\/Space-2026-12-29-[^/]+\/旧项目\.md$/)
+  } finally { vi.useRealTimers() }
+})
+
+it('拒绝错误的删除范围、目录穿越、伪装成单文件项目的子记录和附件', async () => {
+  const [home, progress] = await storage.createProject('03_Projects/摄影/项目主页.md', original)
+  const file = await storage.create('03_Projects/独立.md', original, false)
+  await expect(storage.trashProject(home, 'file')).rejects.toMatchObject({ status: 400 })
+  await expect(storage.trashProject(file, 'folder')).rejects.toMatchObject({ status: 400 })
+  await expect(storage.trashProject({ ...file, path: '../独立.md' }, 'file')).rejects.toMatchObject({ status: 400 })
+  await expect(storage.trashProject(progress, 'file')).rejects.toMatchObject({ status: 400 })
+  for (const path of ['03_Projects/摄影/备注.md', '03_Projects/其他/里程碑/一.md', '03_Projects/其他/附件/一.md', '_Attachments/一.md']) {
+    const child = await storage.create(path, '---\ntype: project\n---', false)
+    await expect(storage.trashProject(child, 'file')).rejects.toMatchObject({ status: 400 })
+    expect(await readFile(join(vault, path), 'utf8')).toBe(child.raw)
+  }
+  expect(await readdir(vault)).not.toContain('.trash')
+})
+
+it('拒绝只读或版本失效的项目，校验期间发生外部改动时保留最新原件', async () => {
+  const [home] = await storage.createProject('03_Projects/摄影/项目主页.md', original)
+  const file = join(vault, home.path)
+  await chmod(file, 0o444)
+  try {
+    await expect(storage.trashProject(home, 'folder')).rejects.toMatchObject({ status: 403 })
+  } finally { await chmod(file, 0o644) }
+  const check = () => writeFileSync(file, '外部改动')
+  await expect(storage.trashProject({ ...home, check }, 'folder')).rejects.toMatchObject({ status: 409 })
+  await expect(storage.trashProject(home, 'folder')).rejects.toMatchObject({ status: 409 })
+  expect(await readFile(file, 'utf8')).toBe('外部改动')
+})
+
+it('项目目录和回收目录均拒绝联接，库外数据不会被移动或写入', async () => {
+  const [home] = await storage.createProject('03_Projects/摄影/项目主页.md', original)
+  const outside = join(temp, 'outside')
+  await mkdir(outside)
+  await symlink(outside, join(vault, '.trash'), 'junction')
+  await expect(storage.trashProject(home, 'folder')).rejects.toMatchObject({ status: 403 })
+  expect(await readdir(outside)).toEqual([])
+  await rm(join(vault, '.trash'), { recursive: true })
+  const dir = join(vault, '03_Projects/摄影')
+  await rename(dir, join(outside, '摄影'))
+  await symlink(join(outside, '摄影'), dir, 'junction')
+  await expect(storage.trashProject(home, 'folder')).rejects.toMatchObject({ status: 403 })
+  expect(await readFile(join(outside, '摄影/项目主页.md'), 'utf8')).toBe(original)
+})
+
+it('项目被占用时不删除任何原件，清理未使用的回收子目录', async () => {
+  const [home] = await storage.createProject('03_Projects/摄影/项目主页.md', original)
+  await mkdir(join(vault, '.trash'))
+  const move = vi.mocked(rename).mockRejectedValueOnce(Object.assign(new Error('busy'), { code: 'EBUSY' }))
+  try {
+    await expect(storage.trashProject(home, 'folder')).rejects.toMatchObject({ status: 423 })
+    expect(await readFile(join(vault, home.path), 'utf8')).toBe(original)
+    expect(await readdir(join(vault, '.trash'))).toEqual([])
+  } finally { move.mockReset() }
+})
+
 it('上传期间项目主页被外部编辑，发布前拒绝并移除本次上传的临时文件', async () => {
   const [project] = await storage.createProject('03_Projects/摄影/项目主页.md', '原始')
   async function* data() {
