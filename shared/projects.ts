@@ -9,7 +9,8 @@ export const projectStatuses: Record<ProjectStatus, string> = {
   active: '进行中', paused: '已暂停', completed: '已完成', stopped: '已终止',
 }
 
-export const projectModes: Record<ProjectMode, string> = { goal: '目标型', ongoing: '持续运营' }
+export const projectModes: Record<ProjectMode, string> = { goal: '目标型', ongoing: '持续型' }
+export const projectIntroLabel = '项目简介'
 export const isClosed = (status?: string) => status === 'stopped' || status === 'completed'
 
 export function projectDirectory(path: string, root: string) {

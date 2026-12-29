@@ -1,0 +1,29 @@
+.project-asset-list .asset-categories {
+  display: grid;
+  grid-template-columns: 1.65fr repeat(4, 1fr) 1.35fr 1fr;
+  margin-block: 12px 6px;
+}
+.project-asset-list .asset-categories button { padding-inline: 0; }
+.project-asset-list .asset-match {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  margin: 0;
+  gap: 2px 8px;
+  padding-block: 4px;
+  border-bottom: 1px solid var(--soft);
+}
+.project-asset-order { display: flex; margin-left: auto; }
+.project-asset-order button { color: var(--sub); padding: 6px; border-radius: 6px; gap: 2px; }
+.project-asset-order button:hover { background: var(--hover); }
+.project-asset-order button[aria-pressed=true] { color: var(--blue); }
+.project-asset-order .ico { width: 13px; height: 13px; }
+.project-asset-order .asc { transform: rotate(-90deg); }
+.project-asset-order .desc { transform: rotate(90deg); }
+.project-asset-list .asset-results { padding: 0; }
+.project-asset-list .asset-row { padding-inline: 4px; gap: 10px; }
+.project-asset-list .asset-props { flex-direction: column; align-items: end; gap: 3px; }
+.project-asset-list .asset-props time { min-width: 0; }
+@media (max-width: 440px) {
+  .project-asset-list .asset-categories { gap: 2px; }
+  .project-asset-order button { padding-inline: 4px; }
+}

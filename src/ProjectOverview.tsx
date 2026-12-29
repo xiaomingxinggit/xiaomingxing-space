@@ -1,12 +1,11 @@
 import { useState, type FormEvent } from 'react'
-import { isClosed, projectModes, projectStatuses, type Project } from '../shared/projects'
+import { isClosed, projectIntroLabel, projectModes, projectStatuses, type Project } from '../shared/projects'
 import { section, type Milestone } from '../shared/project-markdown'
 import type { ProjectMode, ProjectStatus } from '../shared/vault'
 import type { TreeItem } from '../shared/project-tree'
-import { Modal } from './Dialogs'
+import { Modal, useDiscard } from './Dialogs'
 import { Icon } from './Icon'
-import { useUnsaved } from './useVault'
-import { IconButton } from './Views'
+import { IconButton, ProjectModeBadge } from './Views'
 import type { Actions, Write } from './workspace'
 
 type Sheet = { kind: 'overview'; source: Project; next?: ProjectStatus }
@@ -46,10 +45,7 @@ function EditOverview({ project, write, busy, actions, error, sheet, close }: Pr
   const stopped = next === 'stopped'
   const stale = original.version !== project.home.version
   const dirty = next ? !!reason : mode !== source.mode || goal !== originalGoal
-  useUnsaved(dirty)
-  function dismiss() {
-    if (!busy && (!dirty || confirm('放弃未保存的修改？'))) close()
-  }
+  const { dismiss, confirmation } = useDiscard(dirty, busy, close)
   async function save(event: FormEvent) {
     event.preventDefault()
     if (actions.disabled || stale || (next && !reason.trim())) return
@@ -76,7 +72,7 @@ function EditOverview({ project, write, busy, actions, error, sheet, close }: Pr
         <label>项目类型<select value={mode} disabled={busy} onChange={e => setMode(e.target.value as ProjectMode)}>
           {Object.entries(projectModes).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
         </select></label>
-        <label>{mode === 'ongoing' ? '运营方向' : '项目目标'}
+        <label>{projectIntroLabel}
           <textarea maxLength={100000} readOnly={busy} value={goal} onChange={e => setGoal(e.target.value)} />
         </label>
       </>}
@@ -91,6 +87,7 @@ function EditOverview({ project, write, busy, actions, error, sheet, close }: Pr
         </button>
       </footer>
     </form>
+    {confirmation}
   </Modal>
 }
 
@@ -101,7 +98,6 @@ export function ProjectOverview(props: ProjectTools & { remove: (project: Projec
   const { draft, setDraft } = props
   const locked = actions.disabled || home.readOnly
   const status = home.status || 'active'
-  const goalTitle = mode === 'ongoing' ? '运营方向' : '项目目标'
   function change(next: ProjectStatus) {
     if (isClosed(next)) setDraft({ source: project, kind: 'overview', next })
     else void write({ action: 'projectStatus', path: home.path, version: home.version, status: next })
@@ -111,7 +107,10 @@ export function ProjectOverview(props: ProjectTools & { remove: (project: Projec
       <div className="project-identity">
         <span className="tile"><Icon name="projects" /></span>
         <div><h1>{project.label}</h1>
-          <span title={home.path}>{projectModes[mode]} · {dir || '单文件 · ' + home.path}</span>
+          <span className="project-location" title={home.path}>
+            <ProjectModeBadge mode={mode} />
+            <span>{dir || '单文件 · ' + home.path}</span>
+          </span>
         </div>
       </div>
       <div className="project-options">
@@ -124,18 +123,18 @@ export function ProjectOverview(props: ProjectTools & { remove: (project: Projec
           <Icon name="down" />
         </label>
         <button className="subbtn" onClick={() => actions.open(home)}><Icon name="file" />打开主页</button>
-        <IconButton name="trash" title="删除项目" extra="project-delete" disabled={locked} onClick={() => props.remove(project)} />
+        <IconButton name="trash" title="删除项目" extra="delete-action" disabled={locked} onClick={() => props.remove(project)} />
       </div>
     </header>
     <section className="card project-glance" aria-label="项目概览">
       <div>
-        <h2>{goalTitle}
+        <h2>{projectIntroLabel}
           <button aria-label="编辑项目概览" title="编辑项目概览" disabled={locked}
             onClick={() => dir ? setDraft({ source: project, kind: 'overview' }) : actions.open(home, true)}>
             <Icon name="edit" />
           </button>
         </h2>
-        <p>{goal || '还没有填写' + goalTitle}</p>
+        <p>{goal || '还没有填写' + projectIntroLabel}</p>
         {project.closed && end?.reason &&
           <div className="project-outcome"><strong>{status === 'stopped' ? '终止原因' : '项目成果'}</strong>{end.reason}</div>}
       </div>

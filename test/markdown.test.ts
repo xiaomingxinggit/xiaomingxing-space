@@ -239,6 +239,13 @@ describe('生成新文件', () => {
     expect(parse(note.raw)).toMatchObject({ title, kind: 'projects', status: 'active', tasks: [{ label: '评审' }] })
   })
 
+  it('两种项目的新建校验都使用项目简介这个字段名', () => {
+    for (const mode of ['goal', 'ongoing'] as const) {
+      expect(() => makeNote({ kind: 'projects', mode, title: '摄影', body: '## 选片' }, folders, today))
+        .toThrow('项目简介请用普通段落填写。')
+    }
+  })
+
   it('避免隐藏文件、越界路径和 Windows 保留文件名', () => {
     for (const title of ['../.obsidian\\工具', 'CON.txt', 'NUL', 'CONOUT$', '.隐藏']) {
       const { path } = makeNote({ kind: 'notes', title }, folders, today)

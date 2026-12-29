@@ -1,6 +1,10 @@
+/* 按全年 53 列、7 行估算高度，切换范围或出现横向滚动条时保持卡片尺寸。 */
+.heat, .trend { height: max(190px, calc(70px + 100cqw * 7 / 53)); }
 .heat {
   --dot-gap: 3px;
   --columns: repeat(var(--weeks), minmax(0, 1fr));
+  display: grid;
+  grid-template: minmax(0, 1fr) auto / 100%;
   font-size: 12px;
   color: var(--sub);
 }
@@ -17,12 +21,18 @@
 }
 /* 窄屏和窗口缩小时靠右显示本周，内部日期仍从左到右排列。 */
 .heat-scroll { flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: thin; direction: rtl; }
-.heat-year { min-width: calc(var(--weeks) * 15px); padding: 0 4px 4px; direction: ltr; }
+.heat-year {
+  min-width: calc(var(--weeks) * 15px);
+  height: 100%;
+  display: grid;
+  grid-template-rows: 27px 1fr;
+  padding: 0 4px 4px;
+  direction: ltr;
+}
 .heat-cells, .heat-months { display: grid; grid-template-columns: var(--columns); gap: var(--dot-gap); }
 .heat-cells { grid-template-rows: repeat(7, 1fr); grid-auto-flow: column; }
-.heat-months { height: 27px; white-space: nowrap; }
-.heat [data-level] { border-radius: 3px; aspect-ratio: 1; box-shadow: inset 0 0 0 1px rgb(41 67 147 / .045); }
-.heat-cells button { width: 100%; min-width: 0; max-height: 24px; }
+.heat-months { white-space: nowrap; }
+.heat [data-level] { border-radius: 3px; box-shadow: inset 0 0 0 1px rgb(41 67 147 / .045); }
 .heat [data-level="0"] { background: var(--soft); }
 .heat [data-level="1"] { background: #c4d6ff; }
 .heat [data-level="2"] { background: #88abff; }
@@ -36,7 +46,7 @@
 .heat button:hover, .heat button:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
 .heat-foot, .heat-key { display: flex; align-items: center; gap: 5px; }
 .heat-foot { justify-content: space-between; flex-wrap: wrap; padding: 10px 4px 17px 0; }
-.heat-key i { width: 12px; }
+.heat-key i { width: 12px; aspect-ratio: 1; }
 .activity { container-type: inline-size; }
 .activity .card-head { position: relative; }
 .activity .switch button { font-size: 12px; padding: 4px 10px; gap: 0; white-space: nowrap; }
@@ -67,8 +77,8 @@
 .range-picker footer { justify-content: flex-end; gap: 10px; }
 .range-picker .primary { font-size: 13px; }
 .trend { position: relative; }
-.trend-scroll { direction: rtl; overflow-x: auto; scrollbar-width: thin; }
-.trend-scroll .week-chart { direction: ltr; }
+.trend-scroll { height: 100%; padding: 10px 0 24px; direction: rtl; overflow-x: auto; scrollbar-width: thin; }
+.trend-scroll .week-chart { height: 100%; direction: ltr; }
 .trend-date { height: 21px; white-space: nowrap; }
 .week-chart.dense { padding-inline: 7px; }
 .week-chart button:focus-visible { outline-offset: -2px; }
@@ -84,6 +94,8 @@
   .range-dates { grid-template-columns: 1fr; }
 }
 @media (max-width: 740px) {
+  .heat, .trend { height: 205px; }
+  .trend-scroll { padding: 0 0 16px; }
   .heat-calendar { gap: 4px; }
   .heat { font-size: 11px; }
   .heat-year { min-width: calc(var(--weeks) * 19px); }

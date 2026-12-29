@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type KeyboardEvent } from 'react'
-import { calendarDates, entryDate, monthShift } from '../shared/daily'
+import { calendarDates, canTrashDaily, entryDate, monthShift } from '../shared/daily'
 import type { Note, Snapshot } from '../shared/vault'
 import { Icon } from './Icon'
 import { ModuleStats } from './ModuleStats'
@@ -7,9 +7,38 @@ import { FileRow, IconButton } from './Views'
 import type { Actions } from './workspace'
 import './daily.css'
 
-type Props = { vault: Snapshot; showToday: boolean; actions: Actions; writeDay: (day: string) => void }
+type Props = {
+  vault: Snapshot; showToday: boolean; actions: Actions
+  writeDay: (day: string) => void; remove: (file: Note) => void
+}
 
-export function Daily({ vault, actions, writeDay, showToday }: Props) {
+const pageSize = 5
+
+function EntryPages({ list, actions, remove, projects }: Pick<Props, 'actions' | 'remove'> & {
+  list: Note[]; projects: string
+}) {
+  const [page, setPage] = useState(1)
+  const pages = Math.ceil(list.length / pageSize)
+  const current = Math.min(page, pages)
+  if (current !== page) setPage(current)
+  const start = (current - 1) * pageSize
+  return <>
+    <div className="entry-rows" style={{ gridTemplateRows: `repeat(${Math.min(pageSize, list.length)}, 1fr)` }}>
+      {list.slice(start, start + pageSize).map(file => <div className="daily-entry" key={file.path}>
+        <FileRow file={file} detail open={actions.open} />
+        <IconButton name="trash" extra="delete-action" title={'删除日记「' + file.title + '」'}
+          disabled={actions.disabled || file.readOnly || !canTrashDaily(file, projects)} onClick={() => remove(file)} />
+      </div>)}
+    </div>
+    {pages > 1 && <nav className="daily-pagination" aria-label="日记分页">
+      <IconButton name="left" title="上一页" disabled={current === 1} onClick={() => setPage(current - 1)} />
+      <span aria-live="polite" aria-atomic="true">第 {current} / {pages} 页</span>
+      <IconButton name="right" title="下一页" disabled={current === pages} onClick={() => setPage(current + 1)} />
+    </nav>}
+  </>
+}
+
+export function Daily({ vault, actions, writeDay, showToday, remove }: Props) {
   const { today } = vault
   const [month, setMonth] = useState(today.slice(0, 7))
   const [selected, setSelected] = useState(showToday ? today : '')
@@ -101,15 +130,14 @@ export function Daily({ vault, actions, writeDay, showToday }: Props) {
           <div className="fill" />
           {!all && <button onClick={() => { setSelected(''); setAll(true) }}>全部日记</button>}
         </header>
-        <div className="entry-rows" key={selected || (all ? 'all' : month)}>
-          {list.map(file => <FileRow key={file.path} file={file} detail open={actions.open} />)}
-          {!list.length && <div className="diary-empty">
+        {list.length
+          ? <EntryPages key={selected || (all ? 'all' : month)} {...{ list, actions, remove }} projects={vault.folders.projects} />
+          : <div className="diary-empty">
             <Icon name="book" />
             <p>{selected ? '这天还没有日记' : all ? '还没有日记' : '这个月还没有日记'}</p>
             {selected && <button className="subbtn" disabled={actions.disabled}
               onClick={() => writeDay(selected)}><Icon name="edit" />写这天的日记</button>}
           </div>}
-        </div>
       </section>
     </div>
   </section>

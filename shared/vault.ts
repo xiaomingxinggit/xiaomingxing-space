@@ -60,7 +60,8 @@ export type DeleteProject = Pick<SourceFile, 'path' | 'version' | 'mtime'> & {
   action: 'deleteProject'
   scope: 'folder' | 'file'
 }
-export type DeletedProject = { removedPath: string; trashPath: string }
+export type DeleteDaily = Pick<SourceFile, 'path' | 'version' | 'mtime'> & { action: 'deleteDaily' }
+export type TrashResult = { removedPath: string; trashPath: string }
 
 export type Mutation =
   | { action: 'create'; input: CreateInput }

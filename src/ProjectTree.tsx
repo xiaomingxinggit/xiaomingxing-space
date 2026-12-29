@@ -2,10 +2,9 @@ import { useMemo, useState, type FormEvent } from 'react'
 import type { TreeFields, TreeItem, TreeOp } from '../shared/project-tree'
 import type { ProjectTools, TreeDraft } from './ProjectOverview'
 import { TreeRows } from './ProjectTreeRows'
-import { Modal } from './Dialogs'
+import { ConfirmDialog, Modal, useDiscard } from './Dialogs'
 import { Icon } from './Icon'
 import { IconButton } from './Views'
-import { useUnsaved } from './useVault'
 import './project-tree.css'
 
 type Props = ProjectTools & { today: string }
@@ -23,10 +22,7 @@ function TaskForm({ edit, busy, project, actions, error, setDraft, write }: Prop
   const invalid = !!(start && due && start > due)
   const locked = actions.disabled || busy || stale || project.closed || project.home.readOnly || project.progress?.readOnly
   const title = item ? '编辑任务' : parent ? '添加子任务' : '添加任务'
-  useUnsaved(dirty)
-  function dismiss() {
-    if (!busy && (!dirty || confirm('放弃未保存的修改？'))) setDraft(undefined)
-  }
+  const { dismiss, confirmation } = useDiscard(dirty, busy, () => setDraft(undefined))
   async function submit(e: FormEvent) {
     e.preventDefault()
     if (locked || !name.trim() || invalid) return
@@ -64,6 +60,7 @@ function TaskForm({ edit, busy, project, actions, error, setDraft, write }: Prop
         <button className="primary" disabled={locked || invalid || !name.trim() || (!!item && !dirty)}>保存</button>
       </footer>
     </form>
+    {confirmation}
   </Modal>
 }
 
@@ -85,6 +82,7 @@ export function ProjectTree(props: Props) {
   const { project, actions, draft, busy, write, setDraft, today } = props
   const { home, total, done, progress, tree, legacy, treeError } = project
   const [details, showDetails] = useState(false)
+  const [pending, setPending] = useState<{ source: typeof project; item?: TreeItem }>()
   const [collapsed, collapse] = useState<Set<string>>(new Set())
   const branches = useMemo(() => branchKeys(tree), [tree])
   const folds = new Set([...branches.keys()].filter(line => collapsed.has(branches.get(line)!)))
@@ -101,13 +99,16 @@ export function ProjectTree(props: Props) {
       setFolds(folds)
     }
   }
-  function importTasks() {
-    if (locked) return
-    const count = legacy.reduce((n, f) => n + f.tasks.length, 0)
-    if (confirm('将 ' + count + ' 条旧任务导入项目进度？原文件会保留，之后只统计项目进度。')) {
-      void write({ action: 'importProjectTasks', path: home.path, version: home.version,
-        progressVersion: progress?.version ?? null, sources: legacy.map(({ path, version }) => ({ path, version })) })
-    }
+  const count = legacy.reduce((n, f) => n + f.tasks.length, 0)
+  const stale = pending && (pending.source.home.version !== home.version || pending.source.progress?.version !== progress?.version
+    || (!pending.item && (pending.source.legacy.length !== legacy.length || pending.source.legacy.some((f, i) =>
+      f.path !== legacy[i].path || f.version !== legacy[i].version))))
+  function applyPending() {
+    if (!pending || stale || locked) return
+    setPending(undefined)
+    if (pending.item) return void change({ kind: 'delete', line: pending.item.line })
+    void write({ action: 'importProjectTasks', path: home.path, version: home.version,
+      progressVersion: progress?.version ?? null, sources: legacy.map(({ path, version }) => ({ path, version })) })
   }
   function add(parent?: TreeDraft['parent']) {
     if (parent) setFolds(new Set([...folds].filter(line => line !== parent.line)))
@@ -129,17 +130,27 @@ export function ProjectTree(props: Props) {
     {treeError ? <p className="error-notice" role="alert">{treeError}</p> : !total ? <div className="pt-empty">
       <Icon name="list" /><strong>尚未规划</strong>
       {!locked && (legacy.length > 0
-        ? <button className="subbtn" onClick={importTasks}>导入旧任务（{legacy.reduce((n, f) => n + f.tasks.length, 0)}）</button>
+        ? <button className="subbtn" onClick={() => setPending({ source: project })}>导入旧任务（{count}）</button>
         : <span>先添加一项任务，再按需要拆成子任务。</span>)}
     </div> : <>
       <div className="pt-summary">
-        {ongoing ? <><strong>累计完成 {done} 项</strong><span>未完成 {total - done} 项</span></>
-          : <><strong>{percent}%</strong><progress aria-label="项目完成率" value={percent} max="100" />
-            <span title="仅统计最末级任务">已完成 {done} / {total}</span></>}
+        <strong>{percent}%</strong>
+        <progress aria-label={ongoing ? '任务完成率' : '项目完成率'} value={percent} max="100" />
+        <span title="仅统计最末级任务">{ongoing
+          ? <>累计完成 {done} 项 · 未完成 {total - done} 项</>
+          : <>已完成 {done} / {total}</>}</span>
       </div>
-      <TreeRows {...{ tree, locked, details, today, folds, setFolds, change, add }}
+      <TreeRows version={progress?.version} {...{ tree, locked, details, today, folds, setFolds, change, add }}
+        remove={item => setPending({ source: project, item })}
         edit={item => setDraft({ kind: 'tree', source: project, item })} />
     </>}
+    {pending && <ConfirmDialog title={pending.item ? '删除任务' : '导入旧任务'} danger={!!pending.item}
+      action={pending.item ? '确认删除' : '确认导入'} close={() => setPending(undefined)} onConfirm={applyPending}
+      disabled={locked || stale} error={stale ? '项目内容已变化，请关闭窗口后重新核对。' : ''}>
+      {pending.item
+        ? <p>确定删除「{pending.item.title}」{pending.source.tree.some(n => n.parent === pending.item?.line) && '和全部子任务'}吗？</p>
+        : <><p>将 {count} 条旧任务导入项目进度？</p><small>原文件会保留，之后只统计项目进度。</small></>}
+    </ConfirmDialog>}
     {draft?.kind === 'tree' && <TaskForm {...props} edit={draft} />}
   </section>
 }

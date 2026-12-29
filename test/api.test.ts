@@ -102,6 +102,65 @@ function post(payload: unknown, token: string, from = origin) {
   })
 }
 
+it('删除日记只回收选中的 Markdown，同日其他文章与附件保留，搜索立即更新', async () => {
+  const dir = '01_Daily/2026/12'
+  const path = dir + '/2026-12-29.md'
+  const other = dir + '/2026-12-29 续.md'
+  const raw = '# 冬夜\r\n- [ ] 晚间散步'
+  await mkdir(join(root, dir), { recursive: true })
+  await writeFile(join(root, path), raw)
+  await writeFile(join(root, other), '# 续篇')
+  await writeFile(join(root, dir, '夜景.png'), 'pixels')
+  const { token, files }: Snapshot = await (await get()).json()
+  const { version, mtime } = files.find(f => f.path === path)!
+  expect(await search('晚间散步')).toEqual([path])
+  const response = await post({ action: 'deleteDaily', path, version, mtime }, token)
+  expect(response.status).toBe(200)
+  const { removedPath, trashPath } = await response.json()
+  expect(removedPath).toBe(path)
+  expect(trashPath).toMatch(/^\.trash\/Space-[^/]+\/2026-12-29\.md$/)
+  expect(await readFile(join(root, trashPath), 'utf8')).toBe(raw)
+  expect(await search('晚间散步')).toEqual([])
+  const after: Snapshot = await (await get()).json()
+  expect(after.files.map(f => f.path)).toEqual([other])
+  expect(await readFile(join(root, dir, '夜景.png'), 'utf8')).toBe('pixels')
+})
+
+it('删除日记按实际类型和目录校验，允许旧日记，拒绝笔记、项目与附件', async () => {
+  const raw = '---\ntype: daily\n---\n# 随笔'
+  for (const dir of ['01_Daily', '03_Projects/摄影', '_Attachments']) await mkdir(join(root, dir), { recursive: true })
+  for (const path of ['旧日记.md', '03_Projects/摄影/记录.md', '_Attachments/笔记.md']) await writeFile(join(root, path), raw)
+  await writeFile(join(root, '01_Daily/其他.md'), '---\ntype: note\n---')
+  const { files, token }: Snapshot = await (await get()).json()
+  for (const { path, version, mtime, raw } of files) {
+    const response = await post({ action: 'deleteDaily', path, version, mtime }, token)
+    if (path === '旧日记.md') {
+      expect(response.status).toBe(200)
+      expect(await readFile(join(root, (await response.json()).trashPath), 'utf8')).toBe(raw)
+    } else {
+      expect(response.status).toBe(400)
+      expect(await readFile(join(root, path), 'utf8')).toBe(raw)
+    }
+  }
+})
+
+it('删除日记拒绝过期版本、修改时间、越界路径与只读文件', async () => {
+  await mkdir(join(root, '01_Daily'))
+  await writeFile(join(root, '01_Daily/随笔.md'), '# 随笔')
+  const { token, files: [{ path, version, mtime }] }: Snapshot = await (await get()).json()
+  const remove = { action: 'deleteDaily', path, version, mtime }
+  expect((await post({ ...remove, mtime: undefined }, token)).status).toBe(400)
+  expect((await post({ ...remove, mtime: mtime - 1 }, token)).status).toBe(409)
+  expect((await post({ ...remove, version: 'old' }, token)).status).toBe(409)
+  expect((await post({ ...remove, path: '../随笔.md' }, token)).status).toBe(400)
+  await chmod(join(root, path), 0o444)
+  try {
+    expect((await post(remove, token)).status).toBe(403)
+  } finally { await chmod(join(root, path), 0o644) }
+  expect(await readFile(join(root, path), 'utf8')).toBe('# 随笔')
+  expect(await readdir(root)).not.toContain('.trash')
+})
+
 it('删除已结束项目后搜索与附件立即失效，回收目录保留画板和原文，同名前缀的项目不受影响', async () => {
   const dir = '03_Projects/海报'
   const path = dir + '/项目主页.md'

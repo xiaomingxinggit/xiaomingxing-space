@@ -14,7 +14,7 @@ import { initialProgress, progressFile } from '../shared/project-tree.ts'
 import { canvasFile } from '../shared/canvas-format.ts'
 
 export type AssetInfo = Omit<Attachment, 'id'>
-type HomeVersion = Pick<SourceFile, 'path' | 'version'> & { check?: (home: SourceFile) => void }
+type FileVersion = Pick<SourceFile, 'path' | 'version'> & { check?: (file: SourceFile) => void }
 type Change = { path: string; raw: string; previous?: SourceFile }
 type ReadRecord = (path: string) => Promise<SourceFile | undefined>
 
@@ -219,12 +219,12 @@ export class VaultStorage {
     return dir
   }
 
-  private async checkHome(project: HomeVersion) {
-    await this.checkPath(project.path)
-    const home = await this.read(project.path)
-    if (home.path !== project.path || home.version !== project.version) throw conflict()
-    if (home.readOnly) throw denied()
-    if (typeof project.check === 'function') project.check(home)
+  private async checkVersion(target: FileVersion) {
+    await this.checkPath(target.path)
+    const file = await this.read(target.path)
+    if (file.path !== target.path || file.version !== target.version) throw conflict()
+    if (file.readOnly) throw denied()
+    if (typeof target.check === 'function') target.check(file)
   }
 
   // 浏览和保存共用项目内的固定路径。不接收客户端指定的画板文件名。
@@ -249,7 +249,7 @@ export class VaultStorage {
       if (previous?.readOnly) throw denied()
       save.check(home, previous)
       validateText(save.raw)
-      await this.checkHome({ path: homePath, version: save.homeVersion })
+      await this.checkVersion({ path: homePath, version: save.homeVersion })
       const file = previous?.raw === save.raw ? previous : (await this.writeMany([{ path, raw: save.raw, previous }], home))[0]
       return { home, file }
     })
@@ -280,7 +280,7 @@ export class VaultStorage {
     })
   }
 
-  upload(name: string, source: Readable, project?: HomeVersion) {
+  upload(name: string, source: Readable, project?: FileVersion) {
     return this.run(async () => {
       const markdown = /\.md$/i.test(name)
       if (!safeName(name) || (markdown && !project)) throw new StorageError(400, '请选择有效的附件，Markdown 只可上传到项目附件。')
@@ -288,7 +288,7 @@ export class VaultStorage {
       if (project && !folder) throw new StorageError(400, '请选择项目文件夹。')
       // Markdown 需要能被全文检索。其他附件（包括大视频）直接流式写入暂存文件。
       const data = markdown ? await readText(source) : source
-      if (project) await this.checkHome(project)
+      if (project) await this.checkVersion(project)
       const parts = folder ? [...folder.split('/'), '附件'] : ['_Attachments']
       const dir = await this.writableFolder(parts, true)
       const temp = join(dir, '.xiaomingxing-' + randomUUID() + '.tmp')
@@ -303,7 +303,7 @@ export class VaultStorage {
         await handle.writeFile(data)
         await handle.sync()
         // 流式上传可能耗时较长，发布前重新核对主页和暂存文件。
-        if (project) await this.checkHome(project)
+        if (project) await this.checkVersion(project)
         await this.writableFolder(parts, false)
         if (!await ownFile() || (await handle.stat()).nlink !== 1) throw conflict()
         const extension = extname(name)
@@ -367,12 +367,19 @@ export class VaultStorage {
     })
   }
 
-  trashProject(project: HomeVersion, scope: 'folder' | 'file') {
+  trashDaily(file: Required<FileVersion>) {
+    return this.run(async () => {
+      await this.checkVersion(file)
+      return this.moveToTrash(file, file.path)
+    })
+  }
+
+  trashProject(project: FileVersion, scope: 'folder' | 'file') {
     return this.run(async () => {
       const { path } = project
       const dir = projectDirectory(path, this.projects)
       if (scope !== (dir ? 'folder' : 'file')) throw new StorageError(400, '项目与删除范围不匹配。')
-      await this.checkHome(project)
+      await this.checkVersion(project)
       if (!dir) {
         const owner = containingProjectFolder(path, this.projects)
         if (path.startsWith('_Attachments/') || isProjectAttachment(path, this.projects) || projectRecord(path, owner)
@@ -381,27 +388,30 @@ export class VaultStorage {
         }
       }
 
-      // 在库内分配独占的回收目录。同盘整体改名，保留附件和隐藏文件，不遍历或清空原目录。
-      const trash = join(this.root, '.trash')
-      if (!await info(trash)) await fs.mkdir(trash)
-      if (!await checkDirectory(trash, await fs.lstat(trash))) throw denied()
-      const bucket = await fs.mkdtemp(join(trash, 'Space-' + new Date().toLocaleDateString('sv-SE') + '-'))
-      const removedPath = dir ?? path
-      const trashPath = '.trash/' + basename(bucket) + '/' + basename(removedPath)
-      const destination = join(this.root, trashPath)
-      try {
-        if (!await checkDirectory(bucket, await fs.lstat(bucket))) throw denied()
-        if (await info(destination)) throw conflict()
-        await this.checkHome(project)
-        await fs.rename(join(this.root, removedPath), destination)
-        return { removedPath, trashPath }
-      } catch (error) {
-        await fs.rmdir(bucket).catch(() => {})
-        if (codeOf(error) === 'ENOENT') throw conflict()
-        if (codeOf(error) === 'EBUSY') throw new StorageError(423, '项目正在被占用，请关闭相关文件后重试。')
-        throw error
-      }
+      return this.moveToTrash(project, dir ?? path)
     })
+  }
+
+  // 在库内分配独占的回收目录。同盘整体改名，保留附件和隐藏文件，不遍历或清空原目录。
+  private async moveToTrash(target: FileVersion, removedPath: string) {
+    const trash = join(this.root, '.trash')
+    if (!await info(trash)) await fs.mkdir(trash)
+    if (!await checkDirectory(trash, await fs.lstat(trash))) throw denied()
+    const bucket = await fs.mkdtemp(join(trash, 'Space-' + new Date().toLocaleDateString('sv-SE') + '-'))
+    const trashPath = '.trash/' + basename(bucket) + '/' + basename(removedPath)
+    const destination = join(this.root, trashPath)
+    try {
+      if (!await checkDirectory(bucket, await fs.lstat(bucket))) throw denied()
+      if (await info(destination)) throw conflict()
+      await this.checkVersion(target)
+      await fs.rename(join(this.root, removedPath), destination)
+      return { removedPath, trashPath }
+    } catch (error) {
+      await fs.rmdir(bucket).catch(() => {})
+      if (codeOf(error) === 'ENOENT') throw conflict()
+      if (codeOf(error) === 'EBUSY') throw new StorageError(423, '文件或目录正在被占用，请关闭相关文件后重试。')
+      throw error
+    }
   }
 
   // 历史目录可能不存在或只读。只枚举当前项目的直属旧任务，不加入允许写入的记录。
@@ -461,7 +471,7 @@ export class VaultStorage {
         if (previous?.raw !== raw) changes.push({ path, raw, previous })
         else await this.unchanged(path, previous)
       }
-      await this.checkHome({ path: homePath, version: home.version })
+      await this.checkVersion({ path: homePath, version: home.version })
       const checkSources = async () => {
         const previous = legacy
         if (!previous) return

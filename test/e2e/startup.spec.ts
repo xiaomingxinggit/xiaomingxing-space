@@ -178,7 +178,7 @@ test('建立项目、追加任务、编辑日记，全部写入约定目录', as
   const close = () => dialog.getByRole('button', { name: '关闭', exact: true }).click()
   await create('新建项目')
   await dialog.getByLabel('名称').fill('摄影')
-  await dialog.getByLabel('内容').fill('拍照')
+  await dialog.getByLabel('项目简介（选填）').fill('拍照')
   await save()
   const home = '03_Projects/摄影/项目主页.md'
   await expect(page.getByRole('heading', { name: '摄影', exact: true })).toBeVisible()
@@ -286,6 +286,21 @@ test('工作台总览按真实资产统计，能查看当天更新、打开原�
   await expect(page.getByRole('button', { name: '未完成', exact: true })).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByRole('article')).toHaveCount(1)
   await expect(page.getByRole('article')).toContainText('整理资料')
+})
+
+test('切换更新时间范围时图表和下方卡片保持原位', async ({ page }) => {
+  await open(page)
+  const chart = page.locator('.activity')
+  const tasks = page.getByRole('region', { name: '今日任务统计' })
+  const chartBox = await chart.boundingBox()
+  const tasksBox = await tasks.boundingBox()
+  for (const name of ['近 90 天', '近一年', '近 30 天', '近 7 天']) {
+    const preset = chart.getByRole('button', { name, exact: true })
+    await preset.click()
+    await expect(preset).toHaveAttribute('aria-pressed', 'true')
+    expect(await chart.boundingBox()).toEqual(chartBox)
+    expect(await tasks.boundingBox()).toEqual(tasksBox)
+  }
 })
 
 test('更新图表切换时间范围，查看当天文件后保留原筛选', async ({ page }) => {
@@ -415,8 +430,10 @@ test('普通看板支持建卡、移动和刷新，列表共用原任务', async
   await page.getByRole('button', { name: '全部任务', exact: true }).click()
   await expect(page.getByLabel('按项目筛选')).toHaveCount(0)
   await expect(page.getByText('独立项目', { exact: true })).toHaveCount(0)
+  const more = page.getByRole('button', { name: '更多操作「整理相册」' })
   if (isMobile) {
-    await page.getByLabel('移动任务「整理相册」').selectOption('doing')
+    await more.click()
+    await page.getByRole('menuitemradio', { name: '进行中' }).click()
   } else {
     await page.getByRole('article', { name: '整理相册' }).dragTo(doing)
   }
@@ -428,7 +445,8 @@ test('普通看板支持建卡、移动和刷新，列表共用原任务', async
   await dialog.getByRole('textbox', { name: '任务', exact: true }).fill('归档作品')
   await dialog.getByText('添加到今天').click()
   await expect(doing).toContainText('归档作品')
-  await page.getByLabel('移动任务「整理相册」').selectOption('done')
+  await more.click()
+  await page.getByRole('menuitemradio', { name: '已完成' }).click()
   await expect(done).toContainText('整理相册')
   await page.reload()
   await expect(done).toContainText('整理相册')

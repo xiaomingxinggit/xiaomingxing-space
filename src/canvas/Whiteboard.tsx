@@ -51,6 +51,7 @@ import { BoardTheme } from './BoardTheme'
 import { TemplateGallery } from './TemplateGallery'
 import { ContextMenu, MoreMenu, QuickMenu } from './BoardMenus'
 import { useBoardFile } from './useBoardFile'
+import { ConfirmDialog } from '../Dialogs'
 import { useBoardPreferences } from './boardPreferences'
 import { useBoardKeys, type Command } from './useBoardKeys'
 import { useBoardPointer, type Tool } from './useBoardPointer'
@@ -63,7 +64,7 @@ const CodeDiagram = lazy(() => import('./CodeDiagram').then(m => ({ default: m.C
 
 type Props = {
   displayName: string
-  project: Project; vault: Snapshot; guard: Ref<() => boolean>; exit: () => void; refresh: Refresh
+  project: Project; vault: Snapshot; guard: Ref<(leave: () => void) => void>; exit: () => void; refresh: Refresh
   preview: (file: Attachment) => void; locked: boolean; error: string; clearError: () => void; busy: boolean
   upload: Upload; notify: (message: string) => void
 }
@@ -129,9 +130,11 @@ export function Whiteboard(props: Props) {
   const [editing, setEditing] = useState<Editing>()
   const [dropping, setDropping] = useState(false)
   const [leaving, setLeaving] = useState(false)
+  const [confirmation, setConfirmation] = useState<'clear' | { discard: () => void }>()
   const { preferences: prefs, setPreference } = useBoardPreferences()
   const available = useMemo(() => new Map(project.attachments.map(f => [f.path, f])), [project.attachments])
-  const file = useBoardFile(project, vault.token, props.locked, props.refresh, notify, doc => {
+  // 等待放弃确认时暂停自动保存，继续编辑后重新调度。
+  const file = useBoardFile(project, vault.token, props.locked || typeof confirmation === 'object', props.refresh, notify, doc => {
     setView(viewFor(boardViewBoxes(showDocument(doc)), viewport()))
     select([])
     setRevealed([])
@@ -222,8 +225,11 @@ export function Whiteboard(props: Props) {
   }, [inset, arranging])
   const screenCenter = () => ({ x: (innerWidth + inset - right) / 2, y: innerHeight / 2 })
   const canvasCenter = () => worldPoint(view, screenCenter())
-  const confirmDiscard = () => confirm('画板有未保存的更改，确定放弃吗？已上传的附件会保留。')
-  const allowLeave = () => !busy && !file.saving && !leaving && (!dirty || confirmDiscard())
+  const allowLeave = (leave: () => void) => {
+    if (busy || file.saving || leaving || confirmation) return
+    if (dirty) setConfirmation({ discard: leave })
+    else leave()
+  }
   useImperativeHandle(props.guard, () => allowLeave)
   useUnsaved(!!editing?.composing || busy || placing)
   useEffect(() => {
@@ -346,14 +352,14 @@ export function Whiteboard(props: Props) {
   }
   function reload() {
     close()
-    if (allowLeave()) void file.reload()
+    allowLeave(() => void file.reload())
   }
   async function exit() {
     if (busy || leaving || editing?.composing) return
     const next = finish()
     if (!dirty && !file.saving) return props.exit()
     if (file.locked || file.problem) {
-      if (!file.saving && confirmDiscard()) props.exit()
+      allowLeave(props.exit)
       return
     }
     setLeaving(true)
@@ -599,7 +605,11 @@ export function Whiteboard(props: Props) {
   }
   function clear() {
     close()
-    if (locked || !confirm('清空所有画板元素？项目附件会保留，此操作可以撤销。')) return
+    if (!locked) setConfirmation('clear')
+  }
+  function confirmClear() {
+    setConfirmation(undefined)
+    if (locked) return
     file.edit(emptyBoard())
     setView({ x: 0, y: 0, zoom: 1 })
     select([])
@@ -1109,5 +1119,14 @@ export function Whiteboard(props: Props) {
       {busy ? '正在存入项目附件…' : transfer.busy ? '正在处理画板…' : '正在读取画板…'}
     </div>}
     {dropping && <div className="wb-drop"><BoardIcon name="attach" />松开添加到画板，并存入项目附件</div>}
+    {confirmation === 'clear' && <ConfirmDialog title="清空画板" action="确认清空" danger disabled={locked}
+      close={() => setConfirmation(undefined)} onConfirm={confirmClear}>
+      <p>清空所有画板元素？</p><small>项目附件会保留，此操作可以撤销。</small>
+    </ConfirmDialog>}
+    {typeof confirmation === 'object' && <ConfirmDialog title="放弃画板修改？" action="放弃修改" cancel="继续编辑" danger
+      disabled={busy || file.saving || leaving} close={() => setConfirmation(undefined)}
+      onConfirm={() => { setConfirmation(undefined); confirmation.discard() }}>
+      <p>画板有未保存的更改，确定放弃吗？</p><small>已上传的附件会保留。</small>
+    </ConfirmDialog>}
   </section>
 }

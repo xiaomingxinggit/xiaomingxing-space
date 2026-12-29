@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState, type CSSProperties, type DragEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent } from 'react'
 import type { TreeItem, TreeOp } from '../shared/project-tree'
 import { Icon } from './Icon'
 
 type Move = Extract<TreeOp, { kind: 'move' }>
 type Props = {
   tree: TreeItem[]
+  version: string | undefined
   locked: boolean
   details: boolean
   today: string
@@ -13,6 +14,7 @@ type Props = {
   change: (op: Exclude<TreeOp, { kind: 'import' }>) => void
   add: (item: TreeItem) => void
   edit: (item: TreeItem) => void
+  remove: (item: TreeItem) => void
 }
 
 function Attributes({ item, today }: { item: TreeItem; today: string }) {
@@ -28,7 +30,17 @@ function Attributes({ item, today }: { item: TreeItem; today: string }) {
   </span>
 }
 
-function RowMenu({ item, tree, change, close }: Pick<Props, 'tree' | 'change'> & { item: TreeItem; close: () => void }) {
+function RowMenu({ item, tree, change, close, remove }: Pick<Props, 'tree' | 'change' | 'remove'> & { item: TreeItem; close: () => void }) {
+  const popup = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    // 使用顶层浮层，以免被任务列表的滚动边界裁切。
+    const menu = popup.current!
+    menu.showPopover()
+    const { top, bottom, right } = menu.parentElement!.getBoundingClientRect()
+    const y = bottom + 6 + menu.offsetHeight <= innerHeight - 8 ? bottom + 6 : top - 6 - menu.offsetHeight
+    menu.style.top = Math.max(8, y) + 'px'
+    menu.style.left = Math.max(8, right - menu.offsetWidth) + 'px'
+  }, [item.line])
   const siblings = tree.filter(n => n.parent === item.parent)
   const index = siblings.indexOf(item)
   const prev = siblings[index - 1], next = siblings[index + 1]
@@ -36,24 +48,21 @@ function RowMenu({ item, tree, change, close }: Pick<Props, 'tree' | 'change'> &
     close()
     change({ kind: 'move', line: item.line, target, position })
   }
-  function remove() {
-    close()
-    const sub = tree.some(n => n.parent === item.line) ? '和全部子任务' : ''
-    if (confirm('删除「' + item.title + '」' + sub + '？')) change({ kind: 'delete', line: item.line })
-  }
-  return <div className="pt-menu" role="group" aria-label="调整任务">
+  return <div ref={popup} popover="manual" className="pt-menu" role="group" aria-label="调整任务">
     <button disabled={!prev} onClick={() => move(prev.line, 'before')}>上移</button>
     <button disabled={!next} onClick={() => move(next.line, 'after')}>下移</button>
     <button disabled={!prev} onClick={() => move(prev.line, 'inside')}>增加缩进</button>
     <button disabled={!item.parent} onClick={() => move(item.parent!, 'after')}>减少缩进</button>
-    <button onClick={remove}>删除任务</button>
+    <button onClick={() => { close(); remove(item) }}>删除任务</button>
   </div>
 }
 
-export function TreeRows({ tree, details, locked, today, folds, setFolds, change, add, edit }: Props) {
+export function TreeRows({ tree, version, details, locked, today, folds, setFolds, change, add, edit, remove }: Props) {
   const [menu, setMenu] = useState<number>()
   const [drop, setDrop] = useState<Move>()
   const drag = useRef<TreeItem | undefined>(undefined)
+  // 文件被外部编辑后，同一行号可能已经指向另一项任务。
+  useLayoutEffect(() => { setMenu(undefined) }, [version, locked])
   useEffect(() => {
     if (!menu) return
     function outside(event: PointerEvent) {
@@ -62,11 +71,18 @@ export function TreeRows({ tree, details, locked, today, folds, setFolds, change
     function escape(event: KeyboardEvent) {
       if (event.key === 'Escape') setMenu(undefined)
     }
+    function dismiss(event: Event) {
+      if (!(event.target instanceof Element && event.target.closest('.pt-menu'))) setMenu(undefined)
+    }
     document.addEventListener('pointerdown', outside)
     document.addEventListener('keydown', escape)
+    window.addEventListener('scroll', dismiss, true)
+    window.addEventListener('resize', dismiss)
     return () => {
       document.removeEventListener('pointerdown', outside)
       document.removeEventListener('keydown', escape)
+      window.removeEventListener('scroll', dismiss, true)
+      window.removeEventListener('resize', dismiss)
     }
   }, [menu])
   function fold(line: number) {
@@ -144,7 +160,7 @@ export function TreeRows({ tree, details, locked, today, folds, setFolds, change
           <button title="更多操作" aria-label={action} aria-expanded={menu === line} onClick={() => setMenu(menu === line ? undefined : line)}>
             <Icon name="more" />
           </button>
-          {menu === line && <RowMenu {...{ item, tree, change }} close={() => setMenu(undefined)} />}
+          {menu === line && <RowMenu {...{ item, tree, change, remove }} close={() => setMenu(undefined)} />}
         </div>}
       </li>
     })}

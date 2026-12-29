@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import type { Note, ProjectMode, Snapshot, TaskState } from '../shared/vault'
-import { projectHome, projectModes, type Project } from '../shared/projects'
+import { projectHome, projectIntroLabel, projectModes, type Project } from '../shared/projects'
 import { projectFolders } from '../shared/project-files'
 import { progressFile } from '../shared/project-tree'
 import { FileRow, IconButton } from './Views'
@@ -9,17 +10,20 @@ import { useUnsaved } from './useVault'
 import { appearance, columns, obsidianUrl, stateOf, states, types, type Actions, type CreateKind, type Item, type TaskDefaults, type Write } from './workspace'
 import './search.css'
 
-export function Modal({ sheet, close, children, label }: { sheet?: boolean; close: () => void; children: ReactNode; label?: string }) {
+export function Modal({ sheet, close, children, label, describedBy }: {
+  sheet?: boolean; close: () => void; children: ReactNode; label?: string; describedBy?: string
+}) {
   const ref = useRef<HTMLDialogElement>(null)
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = ref.current!
     el.showModal()
-    el.querySelector<HTMLElement>('input, textarea')?.focus()
+    el.querySelector<HTMLElement>('input, textarea, [data-autofocus]')?.focus()
     return () => el.close()
   }, [])
   return (
-    <dialog ref={ref} id={sheet ? 'sheet' : 'popup'} aria-label={label ?? (sheet ? '文件详情' : '操作面板')}
-      onCancel={e => { e.preventDefault(); close() }}
+    <dialog ref={ref} id={sheet ? 'sheet' : undefined} className={sheet ? undefined : 'popup'}
+      aria-label={label ?? (sheet ? '文件详情' : '操作面板')} aria-describedby={describedBy}
+      onCancel={e => { e.preventDefault(); e.stopPropagation(); close() }}
       onClick={e => {
         if (e.target !== e.currentTarget) return
         const r = e.currentTarget.getBoundingClientRect()
@@ -103,6 +107,22 @@ interface Shared {
   busy: boolean
 }
 
+export function useDiscard(dirty: boolean, busy: boolean, close: () => void, creating?: string) {
+  useUnsaved(dirty)
+  const [pending, setPending] = useState<() => void>()
+  function request(proceed: () => void) {
+    if (busy) return
+    if (dirty) setPending(() => proceed)
+    else proceed()
+  }
+  const confirmation = pending && <ConfirmDialog title={creating ? '放弃新建' + creating + '？' : '放弃修改？'}
+    action={creating ? '放弃新建' : '放弃修改'} cancel="继续编辑" danger busy={busy}
+    close={() => setPending(undefined)} onConfirm={() => { setPending(undefined); pending() }}>
+    <p>{creating ? '已填写的内容将丢失。' : '未保存的修改将丢失。'}</p>
+  </ConfirmDialog>
+  return { dismiss: () => request(close), request, confirmation }
+}
+
 export function CreateDialog({ kind, vault, defaults, draft, setDraft, close, actions, write, error, busy, onSaved }: Shared & {
   defaults?: TaskDefaults
   kind: CreateKind; vault: Snapshot; draft: string; setDraft: (s: string) => void
@@ -117,10 +137,7 @@ export function CreateDialog({ kind, vault, defaults, draft, setDraft, close, ac
   const [state, setState] = useState<TaskState>(defaults?.state ?? 'todo')
   const [day, setDay] = useState(defaults?.day ?? vault.today)
   const dirty = !!(title || body) || (isTask && day !== (defaults?.day ?? vault.today))
-  useUnsaved(dirty)
-  const dismiss = () => {
-    if (!busy && (isMemo || !dirty || confirm('放弃这次新建的内容？'))) close()
-  }
+  const { dismiss, confirmation } = useDiscard(!isMemo && dirty, busy, close, types[kind])
   async function submit(e: FormEvent) {
     e.preventDefault()
     if (actions.disabled) return
@@ -131,7 +148,7 @@ export function CreateDialog({ kind, vault, defaults, draft, setDraft, close, ac
       onSaved(file)
     }
   }
-  return <Modal close={dismiss}>
+  return <Modal close={dismiss} label={isMemo ? '随手记' : '新建' + types[kind]}>
     <div className="dialogtitle"><h2>{isMemo ? '随手记' : '新建' + types[kind]}</h2><div className="fill" />
       <IconButton name="close" title="关闭" onClick={dismiss} disabled={busy} />
     </div>
@@ -156,7 +173,7 @@ export function CreateDialog({ kind, vault, defaults, draft, setDraft, close, ac
             value={day} onChange={e => setDay(e.target.value)} />
         </label>
       </div>}
-      {!isTask && <label>{isMemo ? '存入收件箱' : isProject ? mode === 'ongoing' ? '运营方向（选填）' : '项目目标与内容（选填）' : '内容'}
+      {!isTask && <label>{isMemo ? '存入收件箱' : isProject ? projectIntroLabel + '（选填）' : '内容'}
         <textarea required={isMemo} readOnly={busy} maxLength={isMemo ? 4000 : 100000}
           value={isMemo ? draft : body} onChange={e => (isMemo ? setDraft : setBody)(e.target.value)}
           onKeyDown={e => {
@@ -165,7 +182,7 @@ export function CreateDialog({ kind, vault, defaults, draft, setDraft, close, ac
               if (draft.trim()) e.currentTarget.form?.requestSubmit()
             }
           }}
-          placeholder={isProject ? mode === 'ongoing' ? '你想持续做什么？' : '这个项目想完成什么？' : '记下想法或粘贴链接…'} />
+          placeholder={isProject ? '简单介绍一下这个项目' : '记下想法或粘贴链接…'} />
       </label>}
       {isProject && <div className="project-scaffold">
         <span><Icon name="folderOpen" />每个项目都会创建独立文件夹</span>
@@ -183,26 +200,43 @@ export function CreateDialog({ kind, vault, defaults, draft, setDraft, close, ac
         </button>
       </footer>
     </form>
+    {confirmation}
   </Modal>
 }
 
-function DeleteDialog({ title, busy, close, error, disabled, confirm, children }: Pick<Shared, 'busy' | 'close' | 'error'> & {
-  title: string; disabled: boolean; confirm: () => void; children: ReactNode
+export function ConfirmDialog({ title, action, cancel = '取消', danger, busy, close, error, disabled, onConfirm, children }: {
+  title: string; action: string; cancel?: string; danger?: boolean; busy?: boolean; disabled?: boolean
+  close: () => void; onConfirm: () => void; error?: string; children: ReactNode
 }) {
+  const description = useId()
   const dismiss = () => { if (!busy) close() }
-  return <Modal close={dismiss} label={title}>
+  return createPortal(<Modal close={dismiss} label={title} describedBy={description}>
     <div className="dialogtitle"><h2>{title}</h2><div className="fill" />
       <IconButton name="close" title="关闭" onClick={dismiss} disabled={busy} />
     </div>
-    <div className="delete-confirm">
-      {children}
+    <div className="confirm-body">
+      <div id={description}>{children}</div>
       {error && <div className="error-notice" role="alert">{error}</div>}
       <footer>
-        <button className="subbtn" disabled={busy} onClick={dismiss}>取消</button>
-        <button className="primary" disabled={busy || disabled} onClick={confirm}>{busy ? '正在删除…' : '确认删除'}</button>
+        <button className="subbtn" data-autofocus="" disabled={busy} onClick={dismiss}>{cancel}</button>
+        <button className="primary" data-danger={danger} disabled={busy || disabled} onClick={onConfirm}>{action}</button>
       </footer>
     </div>
-  </Modal>
+  </Modal>, document.body)
+}
+
+export function DeleteDailyDialog({ file, current, remove, busy, close, error, actions }: Omit<Shared, 'write'> & {
+  file: Note; current?: Note; remove: (file: Note) => void
+}) {
+  const stale = current?.kind !== 'daily' || current.readOnly || current.version !== file.version || current.mtime !== file.mtime
+  return <ConfirmDialog title="删除日记" action={busy ? '正在删除…' : '确认删除'} danger busy={busy} close={close} disabled={actions.disabled || stale}
+    error={error || (stale ? '日记已变更或只读，请关闭窗口后重新核对。' : '')} onConfirm={() => remove(file)}>
+    <p>确定删除「{file.title}」吗？</p>
+    <div className="delete-target"><Icon name="daily" /><span>{file.path}</span></div>
+    <small>这篇日记将移至资产库的 .trash 目录，附件和其他日记会保留。
+      {file.tasks.length > 0 && <>文中的 {file.tasks.length} 项任务将从 TODO 移除。</>}
+      将文件移回原位置即可恢复。</small>
+  </ConfirmDialog>
 }
 
 export function DeleteProjectDialog({ project, current, remove, busy, close, error, actions }: Omit<Shared, 'write'> & {
@@ -211,15 +245,15 @@ export function DeleteProjectDialog({ project, current, remove, busy, close, err
   const { home, dir, label } = project
   const stale = !current || current.home.readOnly || current.dir !== dir
     || current.home.version !== home.version || current.home.mtime !== home.mtime
-  return <DeleteDialog title="删除项目" busy={busy} close={close} disabled={actions.disabled || stale}
-    error={error || (stale ? '项目已变更或只读，请关闭窗口后重新核对。' : '')} confirm={() => remove(project)}>
+  return <ConfirmDialog title="删除项目" action={busy ? '正在删除…' : '确认删除'} danger busy={busy} close={close} disabled={actions.disabled || stale}
+    error={error || (stale ? '项目已变更或只读，请关闭窗口后重新核对。' : '')} onConfirm={() => remove(project)}>
     <p>确定删除「{label}」吗？</p>
     <div className="delete-target"><Icon name={dir ? 'folder' : 'file'} /><span>{dir || home.path}</span></div>
     <small>{dir
       ? '整个项目文件夹将移至资产库的 .trash 目录，包括进度、里程碑、历程、画板和附件。'
       : '只将这篇 Markdown 移至资产库的 .trash 目录，保留同名文件夹和其他文件。'}
       需要恢复时，将{dir ? '文件夹' : '文件'}移回原位置即可。</small>
-  </DeleteDialog>
+  </ConfirmDialog>
 }
 
 export function DeleteTaskDialog({ item, current, busy, close, error, actions, write, onDeleted }: Shared & {
@@ -232,11 +266,11 @@ export function DeleteTaskDialog({ item, current, busy, close, error, actions, w
     const saved = await write({ action: 'deleteTask', path: file.path, version: file.version, line: task.line })
     if (saved) onDeleted()
   }
-  return <DeleteDialog title="删除任务" busy={busy} close={close} disabled={actions.disabled || stale}
-    error={error || (stale ? '来源已变化，请关闭窗口后重新核对任务。' : '')} confirm={remove}>
+  return <ConfirmDialog title="删除任务" action={busy ? '正在删除…' : '确认删除'} danger busy={busy} close={close} disabled={actions.disabled || stale}
+    error={error || (stale ? '来源已变化，请关闭窗口后重新核对任务。' : '')} onConfirm={remove}>
     <p>确定删除「{task.label || file.title}」吗？</p>
     <small>仅删除 {file.path} 中的第 {task.line} 行，保留文件和其他内容。</small>
-  </DeleteDialog>
+  </ConfirmDialog>
 }
 
 function WebLink({ url }: { url: string }) {
@@ -280,9 +314,7 @@ export function FileSheet({ file, vaultName, current, close, busy, write, error,
   const dirty = value !== undefined && value !== editable(file)
   const changed = file.version !== current?.version
   const readOnly = viewOnly || file.readOnly || current?.readOnly
-  const discard = () => !busy && (!dirty || confirm('放弃尚未保存的修改？'))
-  const dismiss = () => { if (discard()) close() }
-  useUnsaved(dirty)
+  const { dismiss, request, confirmation } = useDiscard(dirty, busy, close)
   function download() {
     const href = URL.createObjectURL(new Blob([dirty ? value : file.raw], { type: 'text/markdown;charset=utf-8' }))
     const a = document.createElement('a')
@@ -308,9 +340,10 @@ export function FileSheet({ file, vaultName, current, close, busy, write, error,
     </div>
     <div className="sheetbody">
       <div className="switch">
-        <button className={!editing ? 'selected' : ''} onClick={() => {
-          if (discard()) { setValue(undefined); setEditing(false) }
-        }}>阅读</button>
+        <button className={!editing ? 'selected' : ''} onClick={() => request(() => {
+          setValue(undefined)
+          setEditing(false)
+        })}>阅读</button>
         <button className={editing ? 'selected' : ''} onClick={() => setEditing(true)}><Icon name="code" />Markdown</button>
       </div>
       {error && <div className="error-notice" role="alert">{error}</div>}
@@ -318,9 +351,10 @@ export function FileSheet({ file, vaultName, current, close, busy, write, error,
         {current ? <>
           <p>磁盘文件已更新。请核对原文，必要时先下载草稿。</p>
           <details><summary>查看磁盘版本</summary><pre>{current.raw}</pre></details>
-          <button className="subbtn" onClick={() => {
-            if (discard()) { setValue(undefined); replace(current) }
-          }}>载入磁盘版本</button>
+          <button className="subbtn" onClick={() => request(() => {
+            setValue(undefined)
+            replace(current)
+          })}>载入磁盘版本</button>
         </> : '文件已移走或删除，请先下载需要保留的内容。'}
       </div>}
       {editing
@@ -338,5 +372,6 @@ export function FileSheet({ file, vaultName, current, close, busy, write, error,
       {editing ? <button className="primary" onClick={save} disabled={!dirty || changed || readOnly || actions.disabled}>保存</button>
         : <button className="subbtn" onClick={download}><Icon name="download" />下载 .md</button>}
     </div>
+    {confirmation}
   </Modal>
 }

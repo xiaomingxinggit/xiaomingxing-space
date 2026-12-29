@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { DeletedProject, DeleteProject, Mutation, Note, Snapshot } from '../shared/vault'
+import type { DeleteDaily, DeleteProject, Mutation, Note, Snapshot, TrashResult } from '../shared/vault'
 
 export type Upload = (files: File[], project?: Note, onStored?: (path: string) => void) => Promise<boolean>
 export type Refresh = (force?: boolean) => Promise<Snapshot | undefined>
@@ -13,7 +13,7 @@ export function useUnsaved(dirty: boolean) {
   }, [dirty])
 }
 
-async function request<T>(token = 'vault', mutation?: Mutation | DeleteProject): Promise<T> {
+async function request<T>(token = 'vault', mutation?: Mutation | DeleteProject | DeleteDaily): Promise<T> {
   const response = await fetch('/api/vault', {
     method: mutation ? 'POST' : 'GET',
     cache: 'no-store',
@@ -114,12 +114,12 @@ export function useVault() {
     })
   }
 
-  async function deleteProject(mutation: DeleteProject) {
-    const result = await mutate(token => request<DeletedProject>(token, mutation))
+  async function moveToTrash(mutation: DeleteProject | DeleteDaily) {
+    const result = await mutate(token => request<TrashResult>(token, mutation))
     if (!result) return
     const { removedPath } = result
     const keep = (path: string) => path !== removedPath && !path.startsWith(removedPath + '/')
-    // 先移除已确认回收的原件，即使随后重读失败，也不会展示已移走的项目。
+    // 先移除已确认回收的原件，即使随后重读失败，也不会展示已移走的内容。
     setVault(current => current && ({
       ...current,
       files: current.files.filter(file => keep(file.path)),
@@ -170,5 +170,5 @@ export function useVault() {
     }
   }
 
-  return { vault, busy, pending, offline: !!scanError, error, notice, refresh, write, deleteProject, upload, notify: setNotice, clearError: () => setError('') }
+  return { vault, busy, pending, offline: !!scanError, error, notice, refresh, write, moveToTrash, upload, notify: setNotice, clearError: () => setError('') }
 }

@@ -1,4 +1,4 @@
-import { useState, type DragEvent, type ReactNode } from 'react'
+import { useId, useLayoutEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import type { TaskState } from '../shared/vault'
 import { ModuleStats } from './ModuleStats'
 import { Icon } from './Icon'
@@ -78,6 +78,71 @@ type BoardProps = {
   today: string; tasks: Item[]; actions: Actions; move: Move; remove: (item: Item) => void; initialPeriod: Period
 }
 
+function LaneStatus({ state }: { state: TaskState }) {
+  return <span className={'lane-status ' + state}>{state === 'done' && <Icon name="check" />}</span>
+}
+
+function TaskMenu({ item, move, remove }: Pick<BoardProps, 'move' | 'remove'> & { item: Item }) {
+  const id = useId()
+  const trigger = useRef<HTMLButtonElement>(null)
+  const popup = useRef<HTMLDivElement>(null)
+  const [open, setOpen] = useState(false)
+  const current = stateOf(item.task)
+  useLayoutEffect(() => {
+    if (!open) return
+    const menu = popup.current!
+    const button = trigger.current!
+    function position() {
+      const { top, bottom, right } = button.getBoundingClientRect()
+      if (bottom <= 0 || top >= innerHeight) return menu.hidePopover()
+      const { offsetWidth: width, offsetHeight: height } = menu
+      const y = bottom + 6 + height <= innerHeight - 8 ? bottom + 6 : top - 6 - height
+      menu.style.top = Math.max(8, y) + 'px'
+      menu.style.left = Math.max(8, right - width) + 'px'
+    }
+    position()
+    menu.querySelector<HTMLButtonElement>('[aria-checked=true]')?.focus({ preventScroll: true })
+    window.addEventListener('resize', position)
+    window.addEventListener('scroll', position)
+    return () => {
+      window.removeEventListener('resize', position)
+      window.removeEventListener('scroll', position)
+    }
+  }, [open])
+  return <>
+    <button className="move-grip" title="移动或删除任务" aria-label={'更多操作「' + (item.task.label || item.file.title) + '」'}
+      aria-haspopup="menu" aria-expanded={open} popoverTarget={id} ref={trigger}>
+      <Icon name="more" />
+    </button>
+    <div id={id} ref={popup} popover="auto" role="menu" aria-label="任务操作" className="task-menu"
+      onToggle={e => setOpen(e.newState === 'open')} onKeyDown={e => {
+        if (e.key === 'Tab') return e.currentTarget.hidePopover()
+        const items = Array.from(e.currentTarget.querySelectorAll('button'))
+        const index = items.indexOf(e.target as HTMLButtonElement)
+        const next = { Home: 0, End: items.length - 1, ArrowUp: index - 1, ArrowDown: index + 1 }[e.key]
+        if (next === undefined) return
+        e.preventDefault()
+        items[(next + items.length) % items.length].focus()
+      }}>
+      {open && <>
+        <div className="task-menu-label">任务状态</div>
+        {states.map(state => <button key={state} role="menuitemradio" aria-checked={current === state} tabIndex={-1}
+          onClick={() => {
+            popup.current?.hidePopover()
+            if (current !== state) void move(item, state)
+          }}>
+          <LaneStatus state={state} />{columns[state]}
+          {current === state && <Icon name="check" />}
+        </button>)}
+        <hr />
+        <button role="menuitem" tabIndex={-1} onClick={() => { popup.current?.hidePopover(); remove(item) }}>
+          <Icon name="trash" />删除任务
+        </button>
+      </>}
+    </div>
+  </>
+}
+
 export function Board(props: BoardProps) {
   // 从工作台统计切回全部任务时重置筛选，保留列表或看板偏好。
   const [list, setList] = useState(false)
@@ -115,20 +180,9 @@ function TaskView({ today, tasks, actions, move, remove, initialPeriod, list, se
     })
   }
   function taskMenu(item: Item) {
-    const { file, task } = item
-    const locked = actions.disabled || file.readOnly
-    return <span className="move-grip" title={locked ? '任务只读' : '移动或删除任务'}>
-      <Icon name="more" />
-      <select disabled={locked} aria-label={'移动任务「' + (task.label || file.title) + '」'} value={stateOf(task)}
-        onChange={e => {
-          const value = e.target.value
-          if (value === 'delete') remove(item)
-          else void move(item, value as TaskState)
-        }}>
-        {states.map(s => <option key={s} value={s}>移到{columns[s]}</option>)}
-        <option value="delete">删除任务…</option>
-      </select>
-    </span>
+    if (actions.disabled || item.file.readOnly) return null
+    // 原文刷新后同一行可能已是另一项任务，旧菜单必须随版本一起卸载。
+    return <TaskMenu key={item.file.version} {...{ item, move, remove }} />
   }
   function release() {
     setDrag(undefined)
@@ -193,7 +247,7 @@ function TaskView({ today, tasks, actions, move, remove, initialPeriod, list, se
           onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(undefined) }}
           onDrop={e => drop(e, state)}>
           <div className="lane-title">
-            <span className="lane-status">{state === 'done' && <Icon name="check" />}</span>
+            <LaneStatus state={state} />
             <h2>{columns[state]}</h2><span className="lane-count">{items.length}</span><div className="fill" />
             <IconButton name="plus" title={'添加到' + columns[state]} disabled={actions.disabled} onClick={() => add(state)} />
           </div>

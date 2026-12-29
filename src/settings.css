@@ -1,7 +1,6 @@
-.settings-page { max-width: 1040px; margin: auto; }
 .settings-save { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--sub); }
 .settings-save .ico { width: 15px; color: var(--mint); }
-.settings-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(282px, 32%); gap: 20px; align-items: start; }
+.settings-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(282px, 32%); gap: 20px; }
 .settings-layout h2 { display: flex; align-items: center; gap: 9px; padding-block: 21px; border-bottom: 1px solid var(--line); }
 .settings-layout h2 > .ico { color: var(--blue); width: 20px; height: 20px; }
 .settings-layout h3, .setting-row label { color: var(--ink); font-size: 14px; font-weight: 600; }
@@ -72,6 +71,12 @@
 .connection p { margin-top: 16px; overflow-wrap: anywhere; }
 .connection button { width: 100%; margin-top: 22px; color: var(--blue); }
 .connection button .ico { width: 15px; }
+@media (min-width: 1021px) {
+  .connection { display: flex; flex-direction: column; }
+  .connection dl { flex: 1; gap: 0; }
+  .connection dl div { align-items: center; border-bottom: 1px solid var(--soft); }
+  .connection button { min-height: 38px; }
+}
 @media (max-width: 1020px) {
   .settings-layout { grid-template-columns: minmax(0, 1fr); gap: 14px; }
 }

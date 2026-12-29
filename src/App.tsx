@@ -7,7 +7,7 @@ import { tools } from './apps/registry'
 import { Attachments } from './Attachments'
 import { Projects } from './Projects'
 import { Board } from './Board'
-import { CreateDialog, DeleteProjectDialog, DeleteTaskDialog, FileSheet, Search } from './Dialogs'
+import { CreateDialog, DeleteDailyDialog, DeleteProjectDialog, DeleteTaskDialog, FileSheet, Search } from './Dialogs'
 import { Icon } from './Icon'
 import { Splash } from './Splash'
 import { Settings } from './Settings'
@@ -28,6 +28,7 @@ const ProjectCanvas = lazy(() => import('./canvas/ProjectCanvas'))
 type Panel = { type: 'search' } | { type: 'create'; kind: CreateKind; defaults?: TaskDefaults }
   | { type: 'file'; file: Note; edit: boolean }
   | { type: 'deleteTask'; item: Item }
+  | { type: 'deleteDaily'; file: Note }
   | { type: 'deleteProject'; target: Project }
 
 function currentRoute() {
@@ -39,12 +40,12 @@ function replaceHash(route: WorkspaceRoute) {
 }
 
 export default function App() {
-  const { vault, write, deleteProject, upload, refresh, pending, busy, offline, error, notice, notify, clearError } = useVault()
+  const { vault, write, moveToTrash, upload, refresh, pending, busy, offline, error, notice, notify, clearError } = useVault()
   const { preferences, dark, update, persistent } = usePreferences()
   const displayName = preferences.displayName?.trim() ?? vault?.displayName ?? ''
   const [route, setRoute] = useState(currentRoute)
   const { page, project, canvas } = route
-  const canLeaveCanvas = useRef<() => boolean>(null)
+  const canLeaveCanvas = useRef<(leave: () => void) => void>(null)
   const inCanvas = canvas && page === 'projects' && !!project && !!vault
   const [todayRequest, setTodayRequest] = useState(0)
   const [period, setPeriod] = useState<Period>('全部任务')
@@ -108,8 +109,14 @@ export default function App() {
     setPanel(undefined)
     clearError()
   }
+  async function removeDaily({ path, version, mtime }: Note) {
+    const result = await moveToTrash({ action: 'deleteDaily', path, version, mtime })
+    if (!result) return
+    close()
+    notify('日记已移至 ' + result.trashPath)
+  }
   async function removeProject({ home, dir }: Project) {
-    const result = await deleteProject({
+    const result = await moveToTrash({
       action: 'deleteProject', path: home.path, version: home.version, mtime: home.mtime, scope: dir ? 'folder' : 'file',
     })
     if (!result) return
@@ -184,21 +191,26 @@ export default function App() {
     if (route.legacy) replaceHash(route)
   }, [route])
   useEffect(() => {
+    const currentURL = window.location.href
     const readRoute = (event: HashChangeEvent) => {
       // 同一页内的地址跳转不会触发 beforeunload。
-      if (canLeaveCanvas.current && !canLeaveCanvas.current()) {
-        window.history.replaceState(null, '', event.oldURL)
-        return
+      if (event.newURL !== window.location.href) return
+      const navigate = () => {
+        if (window.location.href !== event.newURL) window.history.replaceState(null, '', event.newURL)
+        setPeriod('全部任务')
+        setRoute(currentRoute())
       }
-      setPeriod('全部任务')
-      setRoute(currentRoute())
+      const modal = document.querySelector('dialog[open]')
+      if (!modal && !canLeaveCanvas.current) return navigate()
+      window.history.replaceState(null, '', currentURL)
+      if (!modal) canLeaveCanvas.current?.(navigate)
     }
     window.addEventListener('hashchange', readRoute)
     return () => window.removeEventListener('hashchange', readRoute)
-  }, [])
+  }, [route])
   useEffect(() => {
     function keydown(event: KeyboardEvent) {
-      if (splash || panel || inCanvas) return
+      if (splash || panel || inCanvas || document.querySelector('dialog[open]')) return
       if (event.key === 'Escape') settle()
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault()
@@ -310,7 +322,8 @@ export default function App() {
             : page === 'vault'
             ? <VaultBrowser {...{ vault, actions, offline, visited }} />
             : page === 'daily'
-            ? <Daily key={todayRequest} showToday={!!todayRequest} {...{ vault, actions, writeDay }} />
+            ? <Daily key={todayRequest} showToday={!!todayRequest} {...{ vault, actions, writeDay }}
+              remove={file => { settle(); setPanel({ type: 'deleteDaily', file }) }} />
             : <Inbox {...{ vault, actions, draft, setDraft, busy }} save={memo} />
             : pending && <p className="empty">正在读取本地文件…</p>}
         </main>
@@ -322,6 +335,8 @@ export default function App() {
     {panel?.type === 'deleteTask' && <DeleteTaskDialog {...dialogProps} item={panel.item}
       current={timeline.get(panel.item.file.path)}
       onDeleted={() => { close(); notify('已删除任务') }} />}
+    {panel?.type === 'deleteDaily' && <DeleteDailyDialog {...dialogProps} file={panel.file}
+      current={timeline.get(panel.file.path)} remove={removeDaily} />}
     {panel?.type === 'deleteProject' && <DeleteProjectDialog {...dialogProps} project={panel.target}
       current={projects.find(p => p.home.path === panel.target.home.path)} remove={removeProject} />}
     {sheet && panel?.type === 'file' && vault && <FileSheet {...dialogProps} vaultName={vault.name} file={sheet} current={timeline.get(sheet.path)} viewOnly={viewOnly}

@@ -12,12 +12,25 @@ import { obsidianUrl, when } from './workspace'
 import './attachments.css'
 
 const assetSorts = { ...fileSorts, largest: '从大到小', smallest: '从小到大' }
-const categories = { all: '全部类型', ...assetKinds }
+export const categories = { all: '全部类型', ...assetKinds }
 const symbols: Record<AssetKind, string> = {
   image: 'image', video: 'video', audio: 'audio', document: 'file', archive: 'archive', other: 'attachments',
 }
 const collator = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' })
 const url = (file: Attachment) => '/api/vault?asset=' + encodeURIComponent(file.id)
+
+export function findAttachments(files: Attachment[], category: keyof typeof categories, term: string,
+  sort: keyof typeof assetSorts, includesSource?: (file: Attachment) => boolean) {
+  return files.filter(file => (!includesSource || includesSource(file))
+    && (category === 'all' || assetKind(file.path) === category) && file.path.toLowerCase().includes(term))
+    .sort((a, b) => {
+      const byName = collator.compare(baseName(a.path), baseName(b.path))
+      const order = sort === 'newest' ? b.mtime - a.mtime : sort === 'oldest' ? a.mtime - b.mtime
+        : sort === 'largest' ? b.size - a.size : sort === 'smallest' ? a.size - b.size
+          : sort === 'nameAsc' ? byName : -byName
+      return order || collator.compare(a.path, b.path)
+    })
+}
 
 function size(bytes: number) {
   const units = ['B', 'KB', 'MB', 'GB', 'TB']
@@ -201,23 +214,14 @@ export function Attachments({ vault, projects, upload, disabled }: {
       if (current === 'other') return !owner && !file.path.startsWith('_Attachments/')
       return !!owner && current === 'project:' + owner.home.path
     }
-    return assets.filter(file => includesSource(file)
-      && (category === 'all' || assetKind(file.path) === category) && file.path.toLowerCase().includes(term))
-      .sort((a, b) => {
-        const byName = collator.compare(baseName(a.path), baseName(b.path))
-        const order = sort === 'newest' ? b.mtime - a.mtime : sort === 'oldest' ? a.mtime - b.mtime
-          : sort === 'largest' ? b.size - a.size : sort === 'smallest' ? a.size - b.size
-            : sort === 'nameAsc' ? byName : -byName
-        return order || collator.compare(a.path, b.path)
-      })
+    return findAttachments(assets, category, term, sort, includesSource)
   }, [assets, owners, current, category, term, sort])
   function reset() { setSelected(''); setQuery(''); setCategory('all') }
   const { button, drop } = useAttachmentInput(upload, disabled, undefined, () => { reset(); setSort('newest') })
   return <section aria-label="浏览附件库" className="attachment-page" {...drop}>
     <header className="vault-top">
-      <div>
-        <h1>附件库</h1>
-      </div>
+      <h1>附件库</h1>
+      <small className="asset-destination"><Icon name="folder" />这里添加的文件存入 _Attachments</small>
       <div className="vault-actions">{button}</div>
     </header>
     <ModuleStats name="附件" metrics={[
@@ -284,7 +288,6 @@ export function Attachments({ vault, projects, upload, disabled }: {
         </div>}
       </section>
     </div>
-    <small className="asset-destination"><Icon name="folder" />这里添加的文件存入 _Attachments</small>
     {preview && <AttachmentPreview file={preview} vaultName={vault.name} close={() => setPreview(undefined)}
       missing={!assets.some(file => file.id === preview.id)} />}
   </section>

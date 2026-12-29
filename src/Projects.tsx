@@ -1,9 +1,11 @@
 import { useState } from 'react'
 import { projectModes, projectStatuses, type Project } from '../shared/projects'
 import type { Attachment, Note, ProjectStatus, Snapshot } from '../shared/vault'
-import { AttachmentPreview, AttachmentRow, useAttachmentInput } from './Attachments'
+import { AttachmentPreview, AttachmentRow, findAttachments, useAttachmentInput } from './Attachments'
+import { ProjectAttachmentList } from './ProjectAttachmentList'
+import { ProjectDetails, previewCount } from './ProjectDetails'
 import { Icon, IconPath } from './Icon'
-import { IconButton } from './Views'
+import { IconButton, ProjectModeBadge } from './Views'
 import { ProjectTree } from './ProjectTree'
 import { ProjectProgress } from './ProjectProgress'
 import { Progress, ProjectOverview, type ProjectDraft, type ProjectTools } from './ProjectOverview'
@@ -39,7 +41,10 @@ function ProjectCard({ project, today, enter, remove, disabled }: {
       <span className="project-badge" data-status={status}>{Object.hasOwn(projectStatuses, status)
         ? projectStatuses[status as ProjectStatus] : status}</span>
     </button>
-    <span className="project-summary ellipsis">{projectModes[project.mode]} · {summary}</span>
+    <span className="project-summary">
+      <ProjectModeBadge mode={project.mode} />
+      <span className="ellipsis">{summary}</span>
+    </span>
     <Progress project={project} />
     {next && <span className="next-stage" title={next.name}>
       <Icon name="flag" /><span className="ellipsis">{next.name}</span>
@@ -50,7 +55,7 @@ function ProjectCard({ project, today, enter, remove, disabled }: {
     <span className="project-card-foot">
       {project.dir ? <><Icon name="attachments" />{attachments.length} 个附件</> : '单文件'}
       <time title={new Date(updated).toLocaleString()}>{when(updated)}</time>
-      <IconButton name="trash" title={'删除项目「' + project.label + '」'} extra="project-delete"
+      <IconButton name="trash" title={'删除项目「' + project.label + '」'} extra="delete-action"
         disabled={disabled || home.readOnly} onClick={() => remove(project)} />
     </span>
   </article>
@@ -61,6 +66,7 @@ function ProjectPanel(props: Props & ProjectTools) {
   const { home, dir, attachments } = project
   const locked = actions.disabled || home.readOnly
   const [preview, setPreview] = useState<Attachment>()
+  const newest = findAttachments(attachments, 'all', '', 'newest').slice(0, previewCount)
   const { button, drop } = useAttachmentInput(upload, locked || project.closed, home)
   return <section className={'project-panel ' + fileColor(home)} aria-label="项目管理">
     <div className="project-back">
@@ -72,18 +78,18 @@ function ProjectPanel(props: Props & ProjectTools) {
     </div>
     <ProjectOverview {...props} />
     {dir ? <div className="project-columns">
-      <div className="project-primary">
-        <ProjectTree {...props} today={vault.today} />
-      </div>
+      <ProjectTree {...props} today={vault.today} />
       <div className="project-files">
         <ProjectProgress {...props} today={vault.today} />
         <section className="card project-attachments" {...drop}>
           <div className="project-head">
-            <h2><Icon name="attachments" />项目附件<small>{attachments.length}</small></h2>
+            <ProjectDetails title="项目附件" count={attachments.length}>
+              {() => <ProjectAttachmentList files={attachments} onOpen={setPreview} />}
+            </ProjectDetails>
             {button}
           </div>
           {attachments.length ? <div className="project-rows">
-            {attachments.map(file => <AttachmentRow key={file.id} compact file={file} onOpen={setPreview} />)}
+            {newest.map(file => <AttachmentRow key={file.id} compact file={file} onOpen={setPreview} />)}
           </div> : <p className="project-quiet">拖入文件，或点击「添加附件」</p>}
         </section>
       </div>
@@ -138,7 +144,10 @@ export function Projects(props: Props) {
     <header className="vault-top">
       <div>
         <h1>项目</h1>
-        <div className="vault-meta">目标型 {projects.filter(p => p.mode === 'goal').length} · 持续运营 {projects.filter(p => p.mode === 'ongoing').length}</div>
+        <div className="vault-meta">
+          <ProjectModeBadge mode="goal" count={projects.filter(p => p.mode === 'goal').length} />
+          <ProjectModeBadge mode="ongoing" count={projects.filter(p => p.mode === 'ongoing').length} />
+        </div>
       </div>
       <div className="vault-actions">
         <button className="primary" disabled={actions.disabled} onClick={() => actions.create('projects')}>
@@ -158,7 +167,7 @@ export function Projects(props: Props) {
         <h2>{filter === 'all' ? '全部项目' : filters[filter as keyof typeof filters]}<small>{visible.length}</small></h2>
         <label className="explorer-search">
           <Icon name="search" />
-          <input type="search" aria-label="搜索项目" placeholder="搜索项目或目标" value={query}
+          <input type="search" aria-label="搜索项目" placeholder="搜索项目或简介" value={query}
             onChange={e => setQuery(e.target.value)} />
           {query && <button className="iconbtn" aria-label="清除搜索" onClick={() => setQuery('')}><Icon name="close" /></button>}
         </label>

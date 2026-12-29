@@ -104,6 +104,8 @@ svg { display: block; flex: none; }
   color: var(--blue);
 }
 .iconbtn:disabled { opacity: .5; }
+.iconbtn.delete-action:not(:disabled):hover { color: #bf3140; background: #fff0f1; }
+.dark .iconbtn.delete-action:not(:disabled):hover { color: #ff9ca6; background: #ff75851f; }
 .primary {
   border-radius: 9px;
   color: white;
@@ -404,7 +406,7 @@ h1 {
 }
 .overview .tile { width: 42px; height: 42px; border-radius: 13px; }
 .overview .tile .ico { width: 22px; height: 22px; }
-.stat { display: grid; gap: 3px; min-width: 0; color: var(--sub); font-size: 13px; }
+.stat { display: grid; gap: 3px; min-width: 0; text-align: center; color: var(--sub); font-size: 13px; }
 .stat strong { color: var(--ink); font-size: 24px; line-height: 1.2; font-variant-numeric: tabular-nums; }
 .dash {
   display: grid;
@@ -414,8 +416,6 @@ h1 {
 .activity { margin-bottom: 20px; }
 .day-files { height: 187px; overflow: auto; padding: 0 7px; margin: 0 -7px 16px; }
 .week-chart {
-  height: 167px;
-  margin: 10px 0 24px;
   display: flex;
   position: relative;
 }
@@ -479,11 +479,10 @@ h1 {
   .overview button + button::before { left: 0; }
   .overview .tile { width: 28px; height: 28px; border-radius: 9px; }
   .overview .tile .ico { width: 16px; height: 16px; }
-  .stat { text-align: center; gap: 1px; font-size: clamp(10px, 2.9vw, 12px); }
+  .stat { gap: 1px; font-size: clamp(10px, 2.9vw, 12px); }
   .stat strong { font-size: 18px; }
   .dash > .card { grid-column: 1; grid-row: auto; }
   .activity { margin-bottom: 16px; }
-  .week-chart { margin: 0 0 16px; height: 143px; }
   .week-chart button { font-size: 11px; }
 }
 .card {
@@ -711,12 +710,11 @@ textarea {
   font-size: 14px;
   color: var(--ink);
 }
-.ptitle small { font-size: 12px; color: var(--sub); font-weight: 400; }
+.home-running { display: flex; align-items: center; gap: 10px; color: var(--sub); margin-top: 5px; font-size: 12px; }
 .track {
-  display: block;
+  flex: 1;
   height: 5px;
   background: var(--soft);
-  margin-top: 10px;
   border-radius: 8px;
   overflow: hidden;
 }
@@ -929,26 +927,26 @@ pre {
 pre span { display: block; padding: 0 16px; }
 .mdtitle { color: var(--ink); font-weight: 600; }
 .mdtask { background: var(--bgblue); color: var(--blue); }
-#popup {
+.popup {
   width: 490px;
   max-width: calc(100% - 30px);
   border-radius: 18px;
   margin: 14vh auto auto;
   max-height: 80dvh;
 }
-#popup[open] { animation: enter .16s ease-out; }
+.popup[open] { animation: enter .16s ease-out; }
 @keyframes enter {
   from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: none; }
 }
-#popup form { padding: 20px 22px; }
-#popup label {
+.popup form { padding: 20px 22px; }
+.popup label {
   display: block;
   font-size: 13px;
   color: var(--sub);
   margin-bottom: 18px;
 }
-#popup input:not(#query), #popup textarea, #popup select {
+.popup input:not(#query), .popup textarea, .popup select {
   display: block;
   width: 100%;
   color: var(--ink);
@@ -958,18 +956,20 @@ pre span { display: block; padding: 0 16px; }
   padding: 10px 12px;
   border-radius: 9px;
 }
-#popup textarea { height: 125px; }
-#popup textarea:focus { border-color: var(--blue); }
-#popup footer { display: flex; align-items: center; color: var(--sub); }
-#popup footer small { overflow-wrap: anywhere; }
-#popup .error-notice + footer { margin-top: 16px; }
-#popup .primary { font-size: 13px; }
-.delete-confirm { padding: 20px 22px; overflow-wrap: anywhere; }
-.delete-confirm p { font-size: 15px; color: var(--ink); }
-.delete-confirm small { display: block; margin: 8px 0 22px; color: var(--sub); font-size: 13px; line-height: 1.7; }
-.delete-confirm footer { justify-content: flex-end; gap: 10px; }
-.delete-confirm .primary { background: #c43844; box-shadow: none; }
-.delete-confirm .primary:hover { background: #af2c39; }
+.popup textarea { height: 125px; }
+.popup textarea:focus { border-color: var(--blue); }
+.popup footer { display: flex; align-items: center; color: var(--sub); }
+.popup footer small { overflow-wrap: anywhere; }
+.popup form .error-notice + footer { margin-top: 16px; }
+.popup .primary { font-size: 13px; }
+.popup:has(.confirm-body) { margin: auto; width: 410px; }
+.popup:has(.confirm-body) .dialogtitle { padding: 17px 16px 0 22px; border: 0; }
+.confirm-body { padding: 10px 22px 20px; overflow-wrap: anywhere; }
+.confirm-body p { color: var(--body); line-height: 1.7; }
+.confirm-body small { display: block; margin-top: 8px; color: var(--sub); font-size: 13px; line-height: 1.7; }
+.confirm-body footer { justify-content: flex-end; gap: 10px; margin-top: 24px; }
+.confirm-body [data-danger=true] { background: #c43844; box-shadow: none; }
+.confirm-body [data-danger=true]:hover { background: #af2c39; }
 .delete-target { display: flex; align-items: center; gap: 9px; margin: 14px 0 12px; padding: 10px 12px; color: var(--ink); background: var(--nav); border-radius: 9px; font-size: 13px; }
 .delete-target .ico { color: var(--sub); }
 #query {

@@ -1,3 +1,9 @@
+import type { Note } from './vault'
+
+export function canTrashDaily(file: Pick<Note, 'path' | 'kind'>, projects: string) {
+  return file.kind === 'daily' && !file.path.startsWith(projects + '/') && !file.path.startsWith('_Attachments/')
+}
+
 // 文件名使用本地日历日期。日历运算只对年月日做 UTC 算术，避免时区和夏令时改变日期。
 export function validDay(value: unknown): value is string {
   return typeof value === 'string' && /^[1-9]\d{3}-\d{2}-\d{2}$/.test(value)

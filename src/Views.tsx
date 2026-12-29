@@ -1,6 +1,6 @@
 import { useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import type { Note, Snapshot } from '../shared/vault'
-import type { Project } from '../shared/projects'
+import { projectModes, type Project } from '../shared/projects'
 import { ModuleStats } from './ModuleStats'
 import { Icon } from './Icon'
 import orbit from './assets/orbit.svg'
@@ -67,6 +67,13 @@ export function TaskRow({ file, task, actions, children }: Item & { actions: Act
   )
 }
 
+export function ProjectModeBadge({ mode, count }: { mode: Project['mode']; count?: number }) {
+  return <span className="project-mode" data-mode={mode}>
+    <Icon name={mode === 'goal' ? 'target' : 'infinity'} />
+    {projectModes[mode]}{count !== undefined && ' ' + count}
+  </span>
+}
+
 function HomeProject({ project, actions }: { project: Project; actions: Actions }) {
   const { home: file, done } = project
   const total = project.total
@@ -76,10 +83,13 @@ function HomeProject({ project, actions }: { project: Project; actions: Actions 
       <span className="tile"><Icon name="projects" /></span>
       <span className="prow">
         <span className="ptitle"><span className="ellipsis">{project.label}</span>
-          <small>{!total ? '尚未规划' : project.mode === 'ongoing' ? '持续运营' : done + ' / ' + total}</small></span>
-        {project.mode === 'ongoing' && total > 0
-          ? <span className="home-running">累计完成 {done} 项 · 未完成 {total - done} 项</span>
-          : <span className="track"><span style={{ width: (total ? done / total * 100 : 0) + '%' }} /></span>}
+          <ProjectModeBadge mode={project.mode} /></span>
+        <span className="home-running">
+          {!total ? '尚未规划' : project.mode === 'ongoing' ? `累计完成 ${done} 项 · 未完成 ${total - done} 项` : <>
+            <span className="track"><span style={{ width: done / total * 100 + '%' }} /></span>
+            {done} / {total}
+          </>}
+        </span>
       </span>
     </button>
   )

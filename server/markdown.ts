@@ -1,7 +1,7 @@
 import type { CreateInput, Folders, Kind, Note, ProjectStatus, SourceFile, Task, TaskState } from '../shared/vault'
 import { dailyPath, entryDate, validDay } from '../shared/daily.ts'
 import { appendDailyTodo, openComment, projectTaskDates, updateProperty, updateSection } from '../shared/project-markdown.ts'
-import { containingProjectFolder, isProjectAttachment, projectDirectory, projectHome, projectStatuses, isClosed } from '../shared/projects.ts'
+import { containingProjectFolder, isProjectAttachment, projectDirectory, projectHome, projectIntroLabel, projectStatuses, isClosed } from '../shared/projects.ts'
 import { projectRecord } from '../shared/project-files.ts'
 
 const types: Record<Kind, string> = {
@@ -218,7 +218,7 @@ export function makeNote(input: CreateInput, folders: Folders, today: string): {
     const path = folders.projects + '/' + name + '/' + projectHome
     const mode = input.mode ?? 'goal'
     if (mode !== 'goal' && mode !== 'ongoing') throw new Error('项目类型无效。')
-    if (/^ {0,3}#{1,2}\s/m.test(body)) throw new Error('项目目标请用普通段落填写。')
+    if (/^ {0,3}#{1,2}\s/m.test(body)) throw new Error(projectIntroLabel + '请用普通段落填写。')
     const raw = [...header, 'status: active', 'mode: ' + mode, 'created: ' + today, '---', '', '# ' + title.trim(),
       '', '## 项目目标', '', body, ''].join('\n')
     return { path, raw }
