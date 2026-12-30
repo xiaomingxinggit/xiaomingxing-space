@@ -21,15 +21,16 @@ export function milestoneChange(project: Project, value: Milestone, index?: numb
   }
 }
 
-export function ProgressDialog({ edit, project, busy, actions, error, write, close }: Pick<Props, 'project' | 'busy' | 'actions' | 'error' | 'write'> & {
+export function ProgressDialog({ edit, project, today, busy, actions, error, write, close }: Pick<Props, 'project' | 'today' | 'busy' | 'actions' | 'error' | 'write'> & {
   edit: ProgressEdit; close: () => void
 }) {
   const progress = edit.kind === 'progress'
   const heading = progress ? '更新进展' : edit.milestone ? '编辑里程碑' : '新增里程碑'
   const [text, setText] = useState(edit.milestone?.name || '')
-  const [date, setDate] = useState(edit.milestone?.date || '')
+  const [initialDate] = useState(progress ? '' : edit.milestone?.date ?? today)
+  const [date, setDate] = useState(initialDate)
   const { path, version } = edit.source.home
-  const dirty = text !== (edit.milestone?.name || '') || date !== (edit.milestone?.date || '')
+  const dirty = text !== (edit.milestone?.name || '') || date !== initialDate
   const file = edit.index === undefined ? undefined : edit.source.milestones[edit.index]?.file
   const current = file && project.milestones.find(m => m.file?.path === file.path)?.file
   const stale = project.home.version !== version || (!!file && file.version !== current?.version)

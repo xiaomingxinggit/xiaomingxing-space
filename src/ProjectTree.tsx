@@ -10,19 +10,27 @@ import './project-tree.css'
 type Props = ProjectTools & { today: string }
 const priorities = { high: '高', medium: '中', low: '低' }
 
-function TaskForm({ edit, busy, project, actions, error, setDraft, write }: Props & { edit: TreeDraft }) {
+function TaskForm({ edit, busy, project, actions, error, setDraft, write, today }: Props & { edit: TreeDraft }) {
   const { item, parent, source } = edit
   const [name, setName] = useState(item?.title ?? '')
-  const [start, setStart] = useState(item?.start ?? '')
-  const [due, setDue] = useState(item?.due ?? '')
+  const [defaultDay, setDefaultDay] = useState('')
+  const [startInput, setStart] = useState(item?.start)
+  const [dueInput, setDue] = useState(item?.due)
+  const start = startInput ?? defaultDay
+  const due = dueInput ?? defaultDay
   const [priority, setPriority] = useState(item?.priority)
   const [expanded, expand] = useState(false)
-  const dirty = name !== (item?.title ?? '') || start !== (item?.start ?? '') || due !== (item?.due ?? '') || priority !== item?.priority
+  const dirty = name !== (item?.title ?? '') || start !== (item?.start ?? defaultDay)
+    || due !== (item?.due ?? defaultDay) || priority !== item?.priority
   const stale = source.home.version !== project.home.version || source.progress?.version !== project.progress?.version
   const invalid = !!(start && due && start > due)
   const locked = actions.disabled || busy || stale || project.closed || project.home.readOnly || project.progress?.readOnly
   const title = item ? '编辑任务' : parent ? '添加子任务' : '添加任务'
   const { dismiss, confirmation } = useDiscard(dirty, busy, () => setDraft(undefined))
+  function toggleFields() {
+    if (!item && !defaultDay) setDefaultDay(today)
+    expand(!expanded)
+  }
   async function submit(e: FormEvent) {
     e.preventDefault()
     if (locked || !name.trim() || invalid) return
@@ -40,7 +48,7 @@ function TaskForm({ edit, busy, project, actions, error, setDraft, write }: Prop
       <label>任务名称
         <input required value={name} placeholder="要完成什么？" readOnly={busy} onChange={e => setName(e.target.value)} />
       </label>
-      <button type="button" aria-expanded={expanded} onClick={() => expand(!expanded)}>
+      <button type="button" aria-expanded={expanded} onClick={toggleFields}>
         <Icon name={expanded ? 'down' : 'right'} />日期和优先级
       </button>
       {expanded && <div className="pt-fields">
